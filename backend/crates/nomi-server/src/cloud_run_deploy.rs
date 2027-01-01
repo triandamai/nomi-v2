@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use hmac::{Hmac, Mac};
 use nomi_cloudrun::{CloudRunClient, CloudRunConfig, CloudRunError, Service, ServiceSpec, Traffic, MAX_SERVICE_NAME};
-use nomi_shipyard::{manifest, ShipyardConfig};
+use nomi_shipyard::manifest;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
@@ -76,7 +76,7 @@ fn identity_id(project_id: Uuid) -> String {
 }
 
 /// Where a project's secret `name` is kept.
-fn secret_id(project_id: Uuid, name: &str) -> String {
+pub(crate) fn secret_id(project_id: Uuid, name: &str) -> String {
     format!("nomi-{}-{name}", project_id.simple())
 }
 
@@ -85,7 +85,7 @@ fn database_secret(environment: &str) -> String {
 }
 
 /// Stands for a value without telling it, so an unchanged one isn't stored again.
-fn mark_of(settings_key: &[u8; 32], id: &str, value: &str) -> String {
+pub(crate) fn mark_of(settings_key: &[u8; 32], id: &str, value: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(settings_key).expect("any key length works");
     mac.update(format!("secret|{id}|{value}").as_bytes());
     hex::encode(mac.finalize().into_bytes())
@@ -140,7 +140,6 @@ pub(crate) async fn store_secret(state: &impl ShipyardAccess, target: &ProjectTa
 struct Job {
     pool: PgPool,
     http: reqwest::Client,
-    shipyard: Option<ShipyardConfig>,
     settings_key: [u8; 32],
     config: CloudRunConfig,
     settings: BuildRunnerSettings,
@@ -188,7 +187,7 @@ pub(crate) async fn start_cloud_run_publish(
     agent: Option<&str>,
 ) -> Result<PublishRow, ApiError> {
     let settings_key = state.settings_key().ok_or((StatusCode::SERVICE_UNAVAILABLE, "this Nomi has no settings key".to_string()))?;
-    let config = require_config(state.pool(), Some(&settings_key)).await?;
+    let mut config = require_config(state.pool(), Some(&settings_key)).await?;
     within_limits(state.pool(), &settings_key, target).await?;
     let settings = crate::configuration::build_runner_settings_for(state.pool(), Some(&settings_key)).await;
     let registry = RegistryTarget::configured(&settings).and_then(Result::ok).ok_or((
@@ -196,14 +195,27 @@ pub(crate) async fn start_cloud_run_publish(
         "Cloud Run needs an image registry. A Nomi operator can set it in Admin → Configuration → Build Runner.".to_string(),
     ))?;
     let on_relay = crate::relay_ops::on_relay(state.pool(), target.id).await.unwrap_or(false);
-    let database = app_database::connection(state.pool(), &settings_key, target.id, environment)
+    let mut database = app_database::connection(state.pool(), &settings_key, target.id, environment)
         .await
         .map_err(|why| (StatusCode::CONFLICT, why))?;
+    if database.is_none() && !on_relay && manifest::detect_database(&files) == manifest::Database::Postgres {
+        database = crate::google_databases::assign(state.pool(), &settings_key, target.id, environment).await.map_err(|why| {
+            tracing::error!(project_id = %target.id, %why, "an app's own database couldn't be made at Google");
+            (StatusCode::BAD_GATEWAY, "the app's database couldn't be made just now. Publish again in a moment.".to_string())
+        })?;
+    }
     if database.is_none() && !on_relay && manifest::detect_database(&files) == manifest::Database::Postgres {
         return Err((
             StatusCode::CONFLICT,
             format!("this app keeps data, so it needs its own {environment} database first. Ask a Nomi operator to add one."),
         ));
+    }
+    let private = match &database {
+        Some(database) => crate::google_databases::is_private(state.pool(), &settings_key, &database.pooler_url).await,
+        None => false,
+    };
+    if !private {
+        config.network = None;
     }
     if let Err(refused) = crate::relay_ops::apply_before_publish(state.pool(), state.http_client(), relay.as_ref(), target.id, &files).await {
         if agent.is_some() {
@@ -256,7 +268,6 @@ pub(crate) async fn start_cloud_run_publish(
     let job = Job {
         pool: state.pool().clone(),
         http: state.http_client().clone(),
-        shipyard: state.shipyard().cloned(),
         settings_key,
         config,
         settings,
@@ -453,9 +464,7 @@ impl Job {
             Ok(_) => return,
             Err(error) => return tracing::error!(publish_id = %self.publish_id, %error, "publish is live but not recorded"),
         }
-        if let Some(shipyard) = self.shipyard.as_ref() {
-            crate::relay_backend::refresh_production_origins(&self.pool, &self.http, shipyard, &self.settings_key, self.project_id).await;
-        }
+        crate::relay_backend::refresh_production_origins(&self.pool, &self.http, &self.settings_key, self.project_id).await;
         announce_publish_outcome(&self.pool, self.project_id, &self.environment, Some(&live.url), None, None).await;
         self.forget_unused_secrets(&live.secrets).await;
     }

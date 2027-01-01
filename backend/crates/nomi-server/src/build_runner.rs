@@ -28,6 +28,19 @@ use crate::sandbox_sync::shell_quote;
 
 const BUILD_WORK_DIR: &str = "/tmp/nomi-cf-build";
 const BUILD_OUT_TAR: &str = "/tmp/nomi-cf-out.tar.gz";
+/// Shell that puts what a finished build made into `ITEMS`, and nothing when it made nothing.
+pub(crate) const CHOOSE_NODE: &str = "\
+if [ -f build/index.js ]; then (npm prune --omit=dev >/dev/null 2>&1 || true); ITEMS='build package.json'; [ -d node_modules ] && ITEMS=\"$ITEMS node_modules\"; \
+elif [ -f dist/server/entry.mjs ]; then (npm prune --omit=dev >/dev/null 2>&1 || true); ITEMS='dist package.json'; [ -d node_modules ] && ITEMS=\"$ITEMS node_modules\"; \
+elif [ -d dist ]; then ITEMS=dist; \
+elif [ -d build ]; then ITEMS=build; \
+fi";
+pub(crate) const CHOOSE_WORKER: &str = "\
+if [ -d .svelte-kit/cloudflare ]; then ITEMS=.svelte-kit/cloudflare; \
+elif [ -d dist ]; then ITEMS=dist; \
+elif [ -d build/client ]; then ITEMS=build/client; \
+elif [ -d build ]; then ITEMS=build; \
+fi";
 const DEFAULT_RUNNER_AUTO_STOP_SECS: u64 = 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +61,7 @@ fn package_manager(files: &[(String, Vec<u8>)]) -> PackageManager {
     }
 }
 
-fn install_command(files: &[(String, Vec<u8>)]) -> &'static str {
+pub(crate) fn install_command(files: &[(String, Vec<u8>)]) -> &'static str {
     match package_manager(files) {
         PackageManager::Npm if files.iter().any(|(path, _)| path.trim_start_matches('/') == "package-lock.json") => "npm ci --no-audit --no-fund",
         PackageManager::Npm => "npm install --no-audit --no-fund",
@@ -57,7 +70,7 @@ fn install_command(files: &[(String, Vec<u8>)]) -> &'static str {
     }
 }
 
-fn forced_install_command(files: &[(String, Vec<u8>)]) -> Option<&'static str> {
+pub(crate) fn forced_install_command(files: &[(String, Vec<u8>)]) -> Option<&'static str> {
     match package_manager(files) {
         PackageManager::Npm => Some("npm install --force --no-audit --no-fund"),
         PackageManager::Pnpm | PackageManager::Yarn => None,
@@ -385,7 +398,7 @@ pub fn unpack_tar_gz(tar_gz_bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Stri
     Ok(files)
 }
 
-fn tail_lines(output: &str, max: usize) -> Vec<String> {
+pub(crate) fn tail_lines(output: &str, max: usize) -> Vec<String> {
     let lines: Vec<String> = output
         .lines()
         .map(|l| l.trim_end().to_string())
@@ -525,12 +538,8 @@ async fn execute_sandbox_steps(
 
     let pack_script = format!(
         "cd {BUILD_WORK_DIR} && \
-         if [ -d .svelte-kit/cloudflare ]; then OUT=.svelte-kit/cloudflare; \
-         elif [ -d dist ]; then OUT=dist; \
-         elif [ -d build/client ]; then OUT=build/client; \
-         elif [ -d build ]; then OUT=build; \
-         else exit 42; fi && \
-         tar -czf {BUILD_OUT_TAR} \"$OUT\" && base64 {BUILD_OUT_TAR} | tr -d '\\n\\r '"
+         {{ ITEMS=''; {CHOOSE_WORKER}; [ -n \"$ITEMS\" ] || exit 42; }} && \
+         tar -czf {BUILD_OUT_TAR} \"$ITEMS\" && base64 {BUILD_OUT_TAR} | tr -d '\\n\\r '"
     );
     let packed = provider
         .exec(sandbox_id, &pack_script, Duration::from_secs(90))
@@ -697,11 +706,7 @@ async fn execute_node_sandbox_steps(
 
     let pack_script = format!(
         "cd {BUILD_WORK_DIR} && \
-         if [ -f build/index.js ]; then (npm prune --omit=dev >/dev/null 2>&1 || true); ITEMS='build package.json'; [ -d node_modules ] && ITEMS=\"$ITEMS node_modules\"; \
-         elif [ -f dist/server/entry.mjs ]; then (npm prune --omit=dev >/dev/null 2>&1 || true); ITEMS='dist package.json'; [ -d node_modules ] && ITEMS=\"$ITEMS node_modules\"; \
-         elif [ -d dist ]; then ITEMS=dist; \
-         elif [ -d build ]; then ITEMS=build; \
-         else exit 42; fi && \
+         {{ ITEMS=''; {CHOOSE_NODE}; [ -n \"$ITEMS\" ] || exit 42; }} && \
          tar -czf {BUILD_OUT_TAR} $ITEMS && base64 {BUILD_OUT_TAR} | tr -d '\\n\\r '"
     );
     let packed = provider
@@ -1116,6 +1121,7 @@ impl RoutingBuildRunner {
             runners: vec![
                 Arc::new(BoatBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
                 Arc::new(FlyBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
+                Arc::new(crate::cloud_build::CloudBuildRunner::new(pool.clone(), settings_key, http.clone())),
                 Arc::new(ShipyardBuildRunner::new(pool, http, shipyard, settings_key)),
             ],
             explicit_order: None,

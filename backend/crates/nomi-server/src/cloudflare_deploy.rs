@@ -498,11 +498,10 @@ pub async fn execute_publish_job(job: CloudflarePublishJob) {
 
     if updated.is_ok_and(|r| r.rows_affected() == 1) {
         // Refresh Relay production CORS origins if needed so `<slug>.<apps_base_domain>` is allowed.
-        if let (Some(shipyard), Some(settings_key)) = (job.shipyard.as_ref(), job.settings_key.as_ref()) {
+        if let Some(settings_key) = job.settings_key.as_ref() {
             crate::relay_backend::refresh_production_origins(
                 &job.pool,
                 &job.http,
-                shipyard,
                 settings_key,
                 job.project_id,
             )

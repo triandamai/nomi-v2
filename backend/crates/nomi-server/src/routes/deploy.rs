@@ -1321,6 +1321,9 @@ pub async fn delete_project(
             }
         }
     }
+    if let Err(error) = crate::shared_production_relay::forget(&state.pool, &state.http_client, &state.settings_key, project_id).await {
+        tracing::warn!(%error, %project_id, "couldn't delete a project from the shared production Relay");
+    }
     for prefix in [
         project_id.to_string(),
         format!("publishes/{project_id}"),

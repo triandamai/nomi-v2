@@ -177,6 +177,30 @@ pub async fn register(
         .map_err(internal("failed to load the database"))
 }
 
+/// Keeps a database Nomi made itself for the project.
+pub(crate) async fn keep_made(
+    pool: &PgPool,
+    settings_key: &[u8; 32],
+    project_id: Uuid,
+    environment: &str,
+    resource: &str,
+    at: &crate::google_databases::Addresses,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO project_databases (project_id, environment, resource, pooler_url_encrypted, direct_url_encrypted, fingerprint) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(project_id)
+    .bind(environment)
+    .bind(resource)
+    .bind(crypto::encrypt(settings_key, at.inside.as_str()))
+    .bind(crypto::encrypt(settings_key, at.outside.as_str()))
+    .bind(fingerprint(&at.outside))
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
 pub async fn list(pool: &PgPool) -> Result<Vec<AppDatabase>, sqlx::Error> {
     sqlx::query_as(&format!("{COLUMNS} ORDER BY p.name, d.environment")).fetch_all(pool).await
 }

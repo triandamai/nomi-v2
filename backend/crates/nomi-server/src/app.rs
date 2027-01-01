@@ -903,6 +903,14 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::admin_configuration::provision_shared_dev_relay),
         )
         .route(
+            "/api/admin/configuration/relay/production",
+            get(crate::routes::admin_configuration::get_shared_production_relay),
+        )
+        .route(
+            "/api/admin/configuration/relay/production/provision",
+            post(crate::routes::admin_configuration::provision_shared_production_relay),
+        )
+        .route(
             "/api/admin/configuration/:section",
             axum::routing::put(crate::routes::admin_configuration::save),
         )

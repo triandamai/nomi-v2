@@ -298,7 +298,8 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
 pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly", "cloud_run"];
 
 /// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
-/// `fly` Machines). Relay + Postgres stay on Shipyard.
+/// `fly` Machines, or Google `cloud_run`). Relay and Postgres of apps on Cloud Run are at Google too
+/// once the database server there and the shared production Relay are set up; otherwise on Shipyard.
 pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
@@ -324,12 +325,15 @@ pub const HOSTING: SectionDef = SectionDef {
         field("gcp_max_instances", "GCP_APPS_MAX_INSTANCES", Kind::Number),
         field("gcp_runtime_image", "GCP_APPS_RUNTIME_IMAGE", Kind::Text),
         field("gcp_api_base", "GCP_APPS_API_BASE", Kind::Text),
+        field("gcp_sql_admin_url", "GCP_APPS_SQL_ADMIN_URL", Kind::Secret),
+        field("gcp_sql_private_host", "GCP_APPS_SQL_PRIVATE_HOST", Kind::Text),
+        field("gcp_vpc_network", "GCP_APPS_VPC_NETWORK", Kind::Text),
         saved_only("gcp_max_apps", Kind::Number),
         saved_only("gcp_publishes_per_day", Kind::Number),
     ],
 };
 
-pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "fly", "shipyard"];
+pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "fly", "shipyard", "cloud_build"];
 
 /// Which sandbox build runner executes `npm install && npm run build` when publishing user apps,
 /// and which fallback runners are enabled.
@@ -346,6 +350,9 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
         field("shipyard_registry_url", "SHIPYARD_REGISTRY_URL", Kind::Domain),
         field("shipyard_registry_key", "SHIPYARD_REGISTRY_KEY", Kind::Secret),
         saved_only("shipyard_registry_repository", Kind::Text),
+        saved_only("cloud_build_enabled", Kind::Choice(&["off", "on"])),
+        field("cloud_build_bucket", "CLOUD_BUILD_BUCKET", Kind::Text),
+        field("cloud_build_region", "CLOUD_BUILD_REGION", Kind::Text),
     ],
 };
 
@@ -1014,16 +1021,18 @@ pub enum BuildRunnerKind {
     Boat,
     Fly,
     Shipyard,
+    CloudBuild,
 }
 
 impl BuildRunnerKind {
-    pub const ALL: [Self; 3] = [Self::Boat, Self::Fly, Self::Shipyard];
+    pub const ALL: [Self; 4] = [Self::Boat, Self::Fly, Self::Shipyard, Self::CloudBuild];
 
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "boat" => Some(Self::Boat),
             "fly" => Some(Self::Fly),
             "shipyard" => Some(Self::Shipyard),
+            "cloud_build" => Some(Self::CloudBuild),
             _ => None,
         }
     }
@@ -1033,6 +1042,7 @@ impl BuildRunnerKind {
             Self::Boat => "boat",
             Self::Fly => "fly",
             Self::Shipyard => "shipyard",
+            Self::CloudBuild => "cloud_build",
         }
     }
 
@@ -1041,7 +1051,13 @@ impl BuildRunnerKind {
             Self::Boat => "boat_enabled",
             Self::Fly => "fly_enabled",
             Self::Shipyard => "shipyard_enabled",
+            Self::CloudBuild => "cloud_build_enabled",
         }
+    }
+
+    /// Whether it builds without anyone having switched it on.
+    fn on_by_default(self) -> bool {
+        self != Self::CloudBuild
     }
 }
 
@@ -1052,8 +1068,8 @@ impl std::fmt::Display for BuildRunnerKind {
 }
 
 /// Ordered chain of enabled build runners: `primary` first (default `Boat`), followed by the
-/// remaining runners in `[Boat, Fly, Shipyard]` fallback order, skipping any runner explicitly
-/// switched `"off"`.
+/// remaining runners in `[Boat, Fly, Shipyard, CloudBuild]` fallback order, skipping any runner
+/// explicitly switched `"off"`. Cloud Build takes part once it's primary or switched `"on"`.
 pub fn build_runner_order(section: &Section) -> Vec<BuildRunnerKind> {
     let primary = section
         .get("primary")
@@ -1069,7 +1085,11 @@ pub fn build_runner_order(section: &Section) -> Vec<BuildRunnerKind> {
     }
     candidates
         .into_iter()
-        .filter(|kind| section.get(kind.switch()).as_deref() != Some("off"))
+        .filter(|kind| match section.get(kind.switch()).as_deref() {
+            Some("off") => false,
+            Some("on") => true,
+            _ => *kind == primary || kind.on_by_default(),
+        })
         .collect()
 }
 
@@ -1295,6 +1315,15 @@ mod tests {
             let kind = BuildRunnerKind::from_name(name).unwrap();
             assert!(BUILD_RUNNER.fields.iter().any(|f| f.name == kind.switch()));
         }
+    }
+
+    #[test]
+    fn cloud_build_builds_once_chosen_and_falls_back_to_the_others() {
+        use BuildRunnerKind::{Boat, CloudBuild, Fly, Shipyard};
+        let order = |saved: &[(&'static str, &str)]| build_runner_order(&Section::from_pairs(saved.iter().copied()));
+        assert_eq!(order(&[("primary", "cloud_build")]), [CloudBuild, Boat, Fly, Shipyard]);
+        assert_eq!(order(&[("cloud_build_enabled", "on")]), [Boat, Fly, Shipyard, CloudBuild]);
+        assert_eq!(order(&[("primary", "cloud_build"), ("cloud_build_enabled", "off")]), [Boat, Fly, Shipyard]);
     }
 
     #[test]

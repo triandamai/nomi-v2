@@ -71,6 +71,7 @@ async fn provision(pool: &PgPool, project: Uuid, tier: Tier) -> Result<(), Relay
     for kind in RoleKind::ALL {
         ensure_role(pool, &role(project, kind)).await?;
     }
+    postgrest::let_connect(pool, &role(project, RoleKind::Owner)).await?;
     let owner = quoted(&role(project, RoleKind::Owner));
     let users = [RoleKind::Anon, RoleKind::Authenticated, RoleKind::Service].map(|k| quoted(&role(project, k))).join(", ");
     let schema = quoted(&schema_for(project, tier));

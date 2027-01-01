@@ -239,6 +239,29 @@ pub async fn provision_shared_dev_relay(
     Ok((StatusCode::ACCEPTED, Json(view)))
 }
 
+/// `GET /api/admin/configuration/relay/production`: how the Relay that published apps share at
+/// Google Cloud stands.
+pub async fn get_shared_production_relay(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+) -> Result<Json<crate::shared_production_relay::AdminView>, ApiError> {
+    require_admin_owned(&claims, AREA, VIEW)?;
+    let view = crate::shared_production_relay::admin_view(&state.pool, &state.settings_key).await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(view))
+}
+
+/// `POST /api/admin/configuration/relay/production/provision`: sets it up, or updates it, in the
+/// background.
+pub async fn provision_shared_production_relay(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+) -> Result<(StatusCode, Json<crate::shared_production_relay::AdminView>), ApiError> {
+    require_admin_owned(&claims, AREA, MANAGE)?;
+    let view = crate::shared_production_relay::start_provision(state.pool.clone(), state.http_client.clone(), state.settings_key, claims.sub).await?;
+    tracing::info!(user = %claims.sub, state = %view.state, "shared production Relay setup triggered");
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
 /// `POST /api/admin/configuration/hosting/test`: verifies Cloudflare Workers for Platforms
 /// credentials and Dispatch Namespace access using provided or saved values.
 pub async fn test_hosting(

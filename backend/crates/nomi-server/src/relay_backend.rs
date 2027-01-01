@@ -461,7 +461,7 @@ async fn configure_deployed_relay(
 
     at(deps, project_id, env, STEP_SETUP).await?;
     let relay = Relay::new(deps.http, &config);
-    let settings = relay_settings(deps, url, env).await.map_err(fail(STEP_SETUP))?;
+    let settings = relay_settings(deps.pool, deps.settings_key, url, env).await.map_err(fail(STEP_SETUP))?;
     save_settings_with_retry(&relay, settings).await.map_err(|e| Failed { step: STEP_SETUP, message: describe(&e) })?;
     let made = ensure_backend_with_retry(&relay, project_id, &target.name).await.map_err(|e| Failed { step: STEP_SETUP, message: describe(&e) })?;
     if env == PRODUCTION {
@@ -615,7 +615,7 @@ pub(crate) async fn save_settings_with_retry(relay: &Relay<'_>, mut settings: Va
     }
 }
 
-async fn ensure_backend_with_retry(
+pub(crate) async fn ensure_backend_with_retry(
     relay: &Relay<'_>,
     project_id: Uuid,
     name: &str,
@@ -1195,14 +1195,14 @@ pub async fn refresh_shared_dev_origins(pool: &PgPool, http: &reqwest::Client, s
 
 /// What Relay is told about itself: its own address, who may call it from a browser, and the
 /// sign-in code sender and file storage from Nomi's Configuration, when those are set.
-pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Result<Value, String> {
+pub(crate) async fn relay_settings(pool: &PgPool, settings_key: &[u8; 32], url: &str, env: &str) -> Result<Value, String> {
     let host = reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).ok_or_else(|| format!("{url} isn't an address"))?;
     let env_var = |name: &str| std::env::var(name).ok();
-    let hosting = config::load(deps.pool, Some(deps.settings_key), &config::HOSTING)
+    let hosting = config::load(pool, Some(settings_key), &config::HOSTING)
         .await
         .map_err(|e| e.to_string())?
         .with_env(env_var);
-    let domains = config::load(deps.pool, Some(deps.settings_key), &config::DOMAINS)
+    let domains = config::load(pool, Some(settings_key), &config::DOMAINS)
         .await
         .map_err(|e| e.to_string())?
         .with_env(env_var);
@@ -1212,7 +1212,7 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
         Vec::new()
     };
     if env == DEV {
-        let sandbox = config::load(deps.pool, Some(deps.settings_key), &config::SANDBOX)
+        let sandbox = config::load(pool, Some(settings_key), &config::SANDBOX)
             .await
             .map_err(|e| e.to_string())?
             .with_env(env_var);
@@ -1252,7 +1252,7 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
         "postgrest_production_url": "",
         "preview_origins": origins,
     });
-    let smtp = config::load(deps.pool, Some(deps.settings_key), &config::SMTP).await.map_err(|e| e.to_string())?.with_env(env_var);
+    let smtp = config::load(pool, Some(settings_key), &config::SMTP).await.map_err(|e| e.to_string())?.with_env(env_var);
     if let (Some(host), Some(from)) = (smtp.get("host"), smtp.get("from")) {
         settings["shared_smtp"] = json!({
             "host": host,
@@ -1263,7 +1263,7 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
             "security": smtp.get("security").unwrap_or_default(),
         });
     }
-    let storage = config::load(deps.pool, Some(deps.settings_key), &config::STORAGE).await.map_err(|e| e.to_string())?.with_env(env_var);
+    let storage = config::load(pool, Some(settings_key), &config::STORAGE).await.map_err(|e| e.to_string())?.with_env(env_var);
     if let (Some(bucket), Some(key), Some(secret)) = (storage.get("bucket"), storage.get("access_key_id"), storage.get("secret_access_key")) {
         settings["storage"] = json!({
             "endpoint": storage.get("endpoint_url").unwrap_or_default(),
@@ -1278,13 +1278,34 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
     Ok(settings)
 }
 
-/// Refreshes a project's dedicated production Relay `preview_origins` so browser traffic from
+/// Lets a page at `origin` call the Relay these settings are for.
+pub(crate) fn allow_origin(settings: &mut Value, origin: &str) {
+    if let Some(origins) = settings.get_mut("preview_origins").and_then(Value::as_array_mut) {
+        let host = origin.trim_start_matches("https://");
+        if !origins.iter().any(|known| known == origin || known == host) {
+            origins.push(json!(origin));
+        }
+    }
+}
+
+/// The custom domains of every project whose live backend is the Relay at `url`: saving its
+/// settings replaces them, so one project's alone would shut the others out.
+pub(crate) async fn verified_domains_on(pool: &PgPool, url: &str) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT d.hostname FROM project_domains d JOIN project_relays r ON r.project_id = d.project_id AND r.env = 'production' \
+         WHERE r.url = $1 AND d.verified_at IS NOT NULL ORDER BY d.hostname",
+    )
+    .bind(url)
+    .fetch_all(pool)
+    .await
+}
+
+/// Refreshes a project's production Relay `preview_origins` so browser traffic from
 /// `https://<slug>.<apps_base_domain>` and any verified custom domains (`project_domains`) can call
 /// `<app>-backend` across origins when the web app runs on Cloudflare.
 pub async fn refresh_production_origins(
     pool: &PgPool,
     http: &reqwest::Client,
-    shipyard: &ShipyardConfig,
     settings_key: &[u8; 32],
     project_id: Uuid,
 ) {
@@ -1300,30 +1321,15 @@ pub async fn refresh_production_origins(
     let Some(relay_cfg) = RelayConfig::from_values(Some(&url), Some(&control_key)) else {
         return;
     };
-    let deps = Deps {
-        pool,
-        http,
-        shipyard,
-        settings_key,
+    let settings = match crate::shared_production_relay::settings_at(pool, settings_key, &url).await {
+        Ok(None) => relay_settings(pool, settings_key, &url, PRODUCTION).await,
+        shared => shared.map(Option::unwrap_or_default),
     };
-    let Ok(mut settings) = relay_settings(&deps, &url, PRODUCTION).await else {
+    let Ok(mut settings) = settings else {
         return;
     };
-    if let Ok(verified_domains) = sqlx::query_scalar::<_, String>(
-        "SELECT hostname FROM project_domains WHERE project_id = $1 AND verified_at IS NOT NULL ORDER BY hostname",
-    )
-    .bind(project_id)
-    .fetch_all(pool)
-    .await
-    {
-        if let Some(arr) = settings.get_mut("preview_origins").and_then(Value::as_array_mut) {
-            for host in verified_domains {
-                let origin = format!("https://{host}");
-                if !arr.iter().any(|v| v.as_str() == Some(origin.as_str()) || v.as_str() == Some(host.as_str())) {
-                    arr.push(Value::String(origin));
-                }
-            }
-        }
+    for host in verified_domains_on(pool, &url).await.unwrap_or_default() {
+        allow_origin(&mut settings, &format!("https://{host}"));
     }
     let relay = Relay::new(http, &relay_cfg);
     if let Err(e) = save_settings_with_retry(&relay, settings).await {
@@ -1595,6 +1601,9 @@ pub(crate) async fn prepare_for_publish(
         if fresh_creating(&stack) && age.unwrap_or(i64::MAX) < STALE_AFTER_SECS {
             return Ok(Some(WAITING.to_string()));
         }
+    }
+    if crate::shared_production_relay::join(pool, state.http_client(), &settings_key, project_id).await? {
+        return Ok(None);
     }
     let handle = crate::relay_ops::ShipyardHandle::of(state).ok_or_else(|| "publishing isn't set up on this Nomi".to_string())?;
     let files = crate::routes::deploy::project_files(state, project_id).await.map_err(|(_, message)| message)?;
