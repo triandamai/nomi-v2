@@ -41,7 +41,7 @@ async fn start(State(google): State<Google>, Json(build): Json<Value>) -> Json<V
     google.asked.lock().unwrap().push(build.clone());
     let folder = google.folder.to_str().unwrap();
     for step in build["steps"].as_array().unwrap() {
-        let script = step["script"].as_str().unwrap().replace("/workspace", folder).replace("/tmp/", &format!("{folder}/"));
+        let script = step["script"].as_str().unwrap().replace("/tmp/", &format!("{folder}/")).replace("/workspace", folder);
         let env = step["env"].as_array().unwrap().iter().map(|pair| pair.as_str().unwrap().split_once('=').unwrap());
         let path = format!("{folder}/bin:{}", std::env::var("PATH").unwrap());
         let ran = tokio::process::Command::new("bash").arg("-c").arg(script).env_clear().env("PATH", path).envs(env).output().await.unwrap();
