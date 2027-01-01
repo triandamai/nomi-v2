@@ -102,6 +102,11 @@ async fn main() {
     let tool_catalog = nomi_server::build_tool_catalog(project_storage.clone());
     nomi_server::sync_tool_catalog(&pool, &tool_catalog, settings_key, http_client.clone()).await;
 
+    // Links shared before the router was set up open from now on too.
+    {
+        let (pool, http_client) = (pool.clone(), http_client.clone());
+        tokio::spawn(async move { nomi_server::routes::preview_shares::tell_the_router(&pool, &http_client, &settings_key).await });
+    }
     if let Some(config) = nomi_shipyard::ShipyardConfig::from_env() {
         tokio::spawn(nomi_server::shipyard::catch_up_loop(pool.clone(), http_client.clone(), config.clone()));
         tokio::spawn(nomi_server::relay_backend::sleep_loop(pool.clone(), http_client.clone(), config.clone(), settings_key));

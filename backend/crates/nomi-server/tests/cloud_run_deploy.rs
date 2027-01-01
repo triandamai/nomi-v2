@@ -262,6 +262,11 @@ impl World {
         Self { router, state, pool, token, user, cloud, cloudflare, _servers: (google, builder, registry) }
     }
 
+    fn with_shipyard(&mut self, url: &str) {
+        self.state.shipyard = Some(nomi_shipyard::ShipyardConfig { base_url: url.into(), key: "k".into(), reveal_key: None, webhook_secret: None });
+        self.router = build_router(self.state.clone());
+    }
+
     async fn call(&self, verb: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
         send(&self.router, verb, uri, &self.token, body).await
     }
@@ -652,11 +657,92 @@ async fn published_projects_share_one_relay_at_google(pool: PgPool) {
     world.call("POST", &format!("/api/projects/{elsewhere}/deploy/publish"), Some(json!({}))).await;
     assert_eq!(stack(&pool, elsewhere, "production").await.unwrap().unwrap().url.as_deref(), Some("https://own-relay.test"));
 
+    // A first try at Shipyard that never got an app online left only an address behind.
+    let stranded = on_relay("Gagal").await;
+    nomi_server::project_relays::begin(&pool, key, stranded, "production", "old-key", "0.1.5").await.unwrap();
+    nomi_server::project_relays::set_url(&pool, stranded, "production", "https://never-worked.test").await.unwrap();
+    nomi_server::project_relays::set_state(&pool, stranded, "production", "failed", Some("waiting"), Some("no answer")).await.unwrap();
+    let (_, status, _, error, _) = world.publish(stranded).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    assert_eq!(stack(&pool, stranded, "production").await.unwrap().unwrap().url.as_deref(), Some(relay_url.as_str()));
+
+    // One with an app online keeps its backend, and its data, where they are.
+    let online = on_relay("Jalan").await;
+    nomi_server::project_relays::begin(&pool, key, online, "production", "old-key", "0.1.5").await.unwrap();
+    nomi_server::project_relays::set_url(&pool, online, "production", "https://has-data.test").await.unwrap();
+    nomi_server::project_relays::set_state(&pool, online, "production", "failed", None, Some("down")).await.unwrap();
+    sqlx::query("INSERT INTO project_publishes (project_id, environment, status, manifest) VALUES ($1, 'production', 'succeeded', '{}')").bind(online).execute(&pool).await.unwrap();
+    world.call("POST", &format!("/api/projects/{online}/deploy/publish"), Some(json!({}))).await;
+    assert_eq!(stack(&pool, online, "production").await.unwrap().unwrap().url.as_deref(), Some("https://has-data.test"));
+
     let (status, gone) = world.call("DELETE", &format!("/api/projects/{project}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{gone}");
     assert!(world.cloud.lock().unwrap().relay.iter().any(|(verb, path, _)| verb == "DELETE" && *path == format!("/projects/{project}")));
     sqlx::query("DROP DATABASE nomi_relay WITH (FORCE)").execute(&server).await.unwrap();
     sqlx::query("DROP ROLE nomi_relay").execute(&server).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_for_google_never_gets_its_backend_at_shipyard(pool: PgPool) {
+    let mut world = World::new(pool.clone()).await;
+    let shipyard = MockServer::start().await;
+    world.with_shipyard(&shipyard.uri());
+    let project = world.project("Kasir", &[PACKAGE]).await;
+    sqlx::query("UPDATE projects SET backend = 'relay' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    nomi_server::project_relays::upsert_shared_ready(&pool, &nomi_test_support::TEST_SETTINGS_KEY, project, "dev", "https://dev-relay.test", "dev-key").await.unwrap();
+
+    let (_, said) = world.call("POST", &format!("/api/projects/{project}/deploy/publish"), Some(json!({}))).await;
+    assert!(said.to_string().contains("Admin → Configuration → Relay"), "{said}");
+    assert!(nomi_server::project_relays::stack(&pool, project, "production").await.unwrap().is_none());
+    assert!(shipyard.received_requests().await.unwrap().is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn testing_the_connection_names_every_step_that_isnt_ready(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let test = || async {
+        let (status, tested) = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await;
+        assert_eq!(status, StatusCode::OK, "{tested}");
+        tested
+    };
+    let of = |tested: &Value, part: &str| {
+        let found = tested["checks"].as_array().unwrap().iter().find(|one| one["part"] == part).unwrap().clone();
+        (found["ok"].as_bool().unwrap(), found["message"].as_str().unwrap().to_string())
+    };
+    let tested = test().await;
+    assert_eq!(tested["success"], false);
+    let parts: Vec<_> = tested["checks"].as_array().unwrap().iter().map(|one| one["part"].as_str().unwrap()).collect();
+    assert_eq!(parts, ["run", "build", "registry", "database", "relay", "address"]);
+    let (ok, why) = of(&tested, "build");
+    assert!(!ok && why.contains("Shipyard builds first"), "{why}");
+    assert!(of(&tested, "registry").0);
+    assert!(!of(&tested, "database").0);
+    let (ok, why) = of(&tested, "relay");
+    assert!(!ok && why.contains("press Set up"), "{why}");
+    let (ok, why) = of(&tested, "address");
+    assert!(!ok && why.contains("router"), "{why}");
+    let told = world.cloudflare.received_requests().await.unwrap();
+    assert!(told.iter().any(|one| one.url.path().ends_with("/values/previews")), "it gets the key for shared links on the way");
+
+    world.with_sql_server().await;
+    let (ok, why) = of(&test().await, "database");
+    assert!(ok, "{why}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_deploy_overview_doesnt_wait_for_a_slow_shipyard(pool: PgPool) {
+    let mut world = World::new(pool.clone()).await;
+    let shipyard = MockServer::start().await;
+    Mock::given(any()).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {}, "error": null })).set_delay(Duration::from_secs(20))).mount(&shipyard).await;
+    world.with_shipyard(&shipyard.uri());
+    let project = world.project("Kasir", &[PACKAGE]).await;
+    sqlx::query("UPDATE projects SET shipyard_app = 'kasir' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+
+    let asked = std::time::Instant::now();
+    let (status, overview) = world.call("GET", &format!("/api/projects/{project}/deploy"), None).await;
+    assert_eq!((status, &overview["available"], &overview["live"]), (StatusCode::OK, &json!(true), &Value::Null), "{overview}");
+    assert!(asked.elapsed() < Duration::from_secs(4), "the page gives up after 4 seconds; this took {:?}", asked.elapsed());
+    assert_eq!(shipyard.received_requests().await.unwrap().len(), 1);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

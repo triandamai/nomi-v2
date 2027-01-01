@@ -26,6 +26,7 @@ const TRANSFER_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const AROUND: Duration = Duration::from_secs(3 * 60);
 /// Waiting for a machine counts against a signed address too.
 const ADDRESS_SPARE: Duration = Duration::from_secs(15 * 60);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const MOST_RESULT_BYTES: u64 = 512 * 1024 * 1024;
 const LOG_LINES: usize = 30;
 const DONE: &str = "done";
@@ -104,6 +105,26 @@ impl CloudBuildRunner {
         let settings = crate::configuration::build_runner_settings_for(&self.pool, self.settings_key.as_ref()).await;
         let config = crate::configuration::cloud_run_for(&self.pool, self.settings_key.as_ref()).await.ok_or_else(missing)?;
         Ok(Place { config, bucket: settings.cloud_build_bucket.ok_or_else(missing)?, region: settings.cloud_build_region })
+    }
+
+    /// Whether a build could start: the key may see builds, the builds' identity is there, and the
+    /// bucket takes a file and gives it up again.
+    pub async fn check(&self) -> Result<(), String> {
+        let place = self.place().await.map_err(|e| e.to_string())?;
+        let client = CloudRunClient::new(&self.http, &place.config);
+        client.verify_builds(place.region.as_deref()).await.map_err(|e| format!("Cloud Build: {e}"))?;
+        if !client.has_identity(IDENTITY).await.map_err(|e| format!("Cloud Build's service account: {e}"))? {
+            return Err(format!("The service account {IDENTITY} doesn't exist. Make it with Logs Writer and nothing else."));
+        }
+        let object = format!("builds/check-{}", Uuid::new_v4());
+        let signed = |method: &str| place.config.signed_url(method, &place.bucket, &object, Utc::now(), TRANSFER_TIMEOUT).map_err(|e| e.to_string());
+        for (method, address) in [(reqwest::Method::PUT, signed("PUT")?), (reqwest::Method::DELETE, signed("DELETE")?)] {
+            let answer = self.http.request(method, address).timeout(CHECK_TIMEOUT).body("").send().await.map_err(|e| format!("The bucket {} didn't answer: {}", place.bucket, e.without_url()))?;
+            if !answer.status().is_success() {
+                return Err(format!("The bucket {} refused a test file. Check its name, and that the key has Storage Object Admin on it.", place.bucket));
+            }
+        }
+        Ok(())
     }
 
     /// The built app as a tar.gz.
