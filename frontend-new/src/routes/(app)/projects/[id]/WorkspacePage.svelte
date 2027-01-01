@@ -150,19 +150,20 @@
 	};
 
 	let { data: rawData, themeOverride }: Props = $props();
-	let streamedExtras = $state.raw<WorkspaceExtras | null>(null);
+	let streamed = $state.raw<{ project: string; extras: WorkspaceExtras } | null>(null);
 	$effect(() => {
 		const pending = rawData.extras;
-		streamedExtras = null;
+		const project = rawData.project.id;
 		if (!pending) return;
 		let active = true;
 		void pending.then((loaded) => {
-			if (active) streamedExtras = loaded;
+			if (active) streamed = { project, extras: loaded };
 		});
 		return () => {
 			active = false;
 		};
 	});
+	const streamedExtras = $derived(rawData.extras && streamed?.project === rawData.project.id ? streamed.extras : null);
 	const data = $derived<WorkspaceData>(
 		(streamedExtras ? { ...rawData, ...streamedExtras } : rawData) as WorkspaceData,
 	);

@@ -1314,6 +1314,37 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(preview()).toBe(shown);
 	});
 
+	it('keeps a new project’s open panel, and what is typed in it, while the project reloads', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const person = { user_id: 'u1', name: 'Raka', project_role: 'admin', is_owner: true };
+		const people = { access: 'org', my_role: 'admin', me: 'u1', people: [person] };
+		const base = makeData({ preview: null, liveUrl: null, sandbox: false });
+		const reading = (extras: Promise<object>, id = 'p1') =>
+			({ ...base, people: null, secrets: null, extras, project: { ...base.project, id, version: 0, status: 'building' } }) as unknown as WorkspaceData;
+		const target = mountTarget();
+		const view = await render(WorkspacePage, { target, props: { data: reading(Promise.resolve({ people })) } });
+		await vi.waitFor(() => expect(target.textContent).toContain('Team & Access'));
+		[...target.querySelectorAll<HTMLButtonElement>('button')].find((one) => one.textContent?.includes('Team & Access'))!.click();
+		const email = () => target.querySelector<HTMLInputElement>('input[type="email"]');
+		await vi.waitFor(() => expect(email()).not.toBeNull());
+		const typing = email()!;
+		typing.value = 'budi@kopi.id';
+		typing.dispatchEvent(new Event('input', { bubbles: true }));
+
+		let arrive!: (extras: object) => void;
+		await view.rerender({ data: reading(new Promise((resolve) => (arrive = resolve))) });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(email()).toBe(typing);
+		arrive({ people: { ...people, access: 'members' } });
+		await vi.waitFor(() => expect(target.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain('Only people added'));
+		expect(email()).toBe(typing);
+		expect(typing.value).toBe('budi@kopi.id');
+
+		await view.rerender({ data: reading(new Promise(() => {}), 'p2') });
+		await vi.waitFor(() => expect(email()).toBeNull());
+	});
+
 	it('shows retry instead of Open it on a computer when the sandbox is cooling down on a phone and retries with retry=true', async () => {
 		await page.viewport(390, 844);
 		setupFetch();
