@@ -530,22 +530,22 @@ mod tests {
     }
 
     #[test]
-    fn the_minimalist_style_reaches_koda_only_when_the_person_asked_for_it() {
+    fn the_minimalist_style_reaches_koda_and_sora_only_when_the_person_asked_for_it() {
         let asked = minimalist_ctx(Audience::Koda);
         assert!(names(&asked).contains(&"minimalist"));
         assert!(!names(&CraftContext { style: None, ..asked }).contains(&"minimalist"));
         assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&"minimalist"), "an approved design decides how the app looks");
-        assert!(!names(&minimalist_ctx(Audience::Sora)).contains(&"minimalist"));
+        assert!(names(&minimalist_ctx(Audience::Sora)).contains(&"minimalist"));
     }
 
     #[test]
-    fn the_professional_style_reaches_koda_alone_and_only_when_asked_for() {
+    fn the_professional_style_reaches_koda_and_sora_only_when_asked_for() {
         let asked = CraftContext { style: Some(Style::Professional), ..minimalist_ctx(Audience::Koda) };
         assert!(names(&asked).contains(&"professional") && !names(&asked).contains(&"minimalist"));
         assert!(!names(&minimalist_ctx(Audience::Koda)).contains(&"professional"));
         assert!(!names(&CraftContext { style: None, ..asked }).contains(&"professional"));
         assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&"professional"), "an approved design decides how the app looks");
-        assert!(!names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&"professional"));
+        assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&"professional"));
         let rendered = render_for_brief(&asked);
         let style = rendered.split("# Professional\n").nth(1).expect("the style is there").split("\n# ").next().unwrap();
         for part in ["real product at work", "36-104 px", "like a receipt", "accessibility", "initials"] {

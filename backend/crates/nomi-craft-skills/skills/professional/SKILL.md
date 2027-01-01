@@ -1,6 +1,6 @@
 ---
 name: professional
-audience: koda
+audience: both
 delivery: auto_when
 description: "The professional style: a plain claim, the real product shown large, neutral grounds, one filled button and calm, exact working screens."
 license: MIT

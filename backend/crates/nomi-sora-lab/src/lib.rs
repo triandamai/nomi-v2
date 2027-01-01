@@ -217,6 +217,7 @@ pub fn live_drawing_briefs(input: &Value) -> Result<Vec<DrawingBrief>, String> {
         inline_pens: &[],
         moodboards: &[],
         rag_memory: None,
+        style: None,
         live: None,
     }))
 }

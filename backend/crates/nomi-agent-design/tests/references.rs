@@ -191,13 +191,38 @@ async fn sora_reads_how_to_look_at_references_for_as_long_as_she_can_use_them(po
 
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains(rules), "{context}");
-    for said in [SORA_REFS, "list_categories", "search_refs", "open_ref", "make_moodboard", "Search in English", "warung", "never the person's name"] {
+    for said in [SORA_REFS, "list_categories", "search_refs", "open_ref", "make_moodboard", "never the style they named", "Don't search for the same again", "Search in English", "warung", "never the person's name"] {
         assert!(rules.contains(said), "the rules say {said:?}");
     }
     searched(&pool, session_id, 3, Ok(FOUND)).await;
     sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_visual_directions", directions(picks())).await.unwrap();
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains(rules), "she can still search for another set, so what stays private still holds");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_style_they_name_keeps_all_three_directions_in_it(pool: PgPool) {
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_mcp_ops(site());
+    let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+    assert!(context.contains("across the Style Dial"), "{context}");
+
+    for (ask, style) in [("Desain web toko perhiasan, gayanya elegan", "elegant"), ("ganti, tampilannya minimalis aja", "minimalist")] {
+        sqlx::query(
+            "WITH who AS (INSERT INTO channel_identities (user_id, channel, channel_user_id) VALUES ($2, 'web', gen_random_uuid()::text) RETURNING id) \
+             INSERT INTO messages (session_id, sender_channel_identity_id, content) SELECT $1, id, $3 FROM who",
+        )
+        .bind(session_id)
+        .bind(user_id)
+        .bind(ask)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+        assert!(context.contains(&format!("all 3 visual directions in the {style} style they asked for")) && !context.contains("across the Style Dial"), "{ask}: {context}");
+        assert_eq!(context.contains("# Minimalist and Clean"), style == "minimalist", "{ask}");
+    }
 }
 
 #[test]

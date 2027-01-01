@@ -1,6 +1,6 @@
 ---
 name: minimalist
-audience: koda
+audience: both
 delivery: auto_when
 description: "The minimalist and clean style: one thing per screen, one large open area or one full-screen photo, few words and almost no boxes."
 license: MIT

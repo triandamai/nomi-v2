@@ -948,6 +948,7 @@ pub async fn execute_review_design(
         .unwrap_or(0);
     let round = (prev_count + 1) as u32;
     let asked = nomi_agent_core::what_was_asked::what_was_asked(&mut **conn, session_id).await.unwrap_or_default();
+    let style = nomi_agent_core::what_was_asked::named_style(&mut **conn, session_id).await;
     let design_system = nomi_agent_core::design_system::load(&mut **conn, session_id)
         .await
         .ok()
@@ -975,6 +976,7 @@ pub async fn execute_review_design(
                     is_landing_or_media: manifest.kind != design_artifact::Kind::Design,
                     has_approved_design: false,
                     page_count: 1,
+                    style,
                     taste_analysis: taste_analysis.as_deref(),
                     design_system: design_system.as_deref(),
                     design_feedback: design_feedback.as_deref(),
@@ -2294,6 +2296,7 @@ impl Tool for GenerateVisualDirections {
             .map(|d| d.id.as_str())
             .unwrap_or("directions");
         let (live, updates) = futures::channel::mpsc::unbounded();
+        let style = nomi_agent_core::what_was_asked::named_style(&mut **conn, session_id).await;
         let job = DirectionsJob {
             session_id,
             user_id,
@@ -2305,6 +2308,7 @@ impl Tool for GenerateVisualDirections {
             inline_pens: &inline_pens,
             moodboards: &moodboards,
             rag_memory: rag_block.as_deref(),
+            style,
             live: ctx.mqtt.is_some().then_some(&live),
         };
         let canvas_with = |outcomes: &[DirectionArtboardOutcome]| -> Result<DesignArtifact, String> {
