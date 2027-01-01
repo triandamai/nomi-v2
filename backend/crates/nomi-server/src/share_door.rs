@@ -7,6 +7,7 @@ use axum::extract::{Form, FromRequest, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use base64::Engine as _;
 use futures_util::{stream, StreamExt, TryStreamExt};
 use http_body_util::Limited;
 use nomi_i18n::Locale;
@@ -23,12 +24,13 @@ use crate::public_url;
 use crate::routes::preview_shares::report;
 use crate::routes::project_sandbox::availability;
 use crate::routes::shares::{reporter, REPORT_REASONS};
-use crate::sandbox_store::{self as store, State as SandboxState};
+use crate::sandbox_store::{self as store, Desired, State as SandboxState};
 
 const TOKEN_LENGTH: usize = 32;
 const REPORT_PATH: &str = "/_nomi/report";
 const NOMI_SITE: &str = "https://nomi.build";
 const TRY_AGAIN_SECONDS: &str = "3";
+const LOOK_AGAIN_SECONDS: &str = "30";
 const BIGGEST_UPLOAD: usize = 10 * 1024 * 1024;
 const CONNECT_WITHIN: Duration = Duration::from_secs(10);
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
@@ -55,6 +57,13 @@ const SAID_BY_US: [&str; 11] =
 
 const CODE: [&str; 5] = ["ts", "js", "mjs", "cjs", "py"];
 const NOT_FOR_VISITORS: [&str; 11] = ["sql", "prisma", "db", "sqlite", "md", "toml", "yml", "yaml", "lock", "log", "dockerfile"];
+
+static LOGO_LIGHT: LazyLock<String> = LazyLock::new(|| picture(include_bytes!("share_door/nomi-logo-light.webp")));
+static LOGO_DARK: LazyLock<String> = LazyLock::new(|| picture(include_bytes!("share_door/nomi-logo-dark.webp")));
+
+fn picture(webp: &[u8]) -> String {
+    format!("data:image/webp;base64,{}", base64::engine::general_purpose::STANDARD.encode(webp))
+}
 
 static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
@@ -166,7 +175,7 @@ impl Visit {
             return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "10")]).into_response();
         }
         let Some(preview_url) = &shared.preview_url else {
-            return self.wake(state, shared.project_id).await;
+            return self.not_running(state, shared.project_id).await;
         };
         if self.opens_a_page {
             if let Ok(mut conn) = state.pool.acquire().await {
@@ -186,15 +195,16 @@ impl Visit {
         self.pass_on(state, shared.project_id, preview_url, shared.provider.as_deref(), request).await
     }
 
-    async fn wake(&self, state: &AppState, project_id: Uuid) -> Response {
+    async fn not_running(&self, state: &AppState, project_id: Uuid) -> Response {
         if !self.opens_a_page {
             return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, TRY_AGAIN_SECONDS)]).into_response();
         }
-        match wake(state, project_id).await {
-            Ok(true) => self.opening(),
-            Ok(false) => self.says(StatusCode::SERVICE_UNAVAILABLE, "resting"),
+        match why_not_running(state, project_id).await {
+            Ok(NotRunning::Starting) => self.opening(),
+            Ok(NotRunning::Inactive) => self.inactive(),
+            Ok(NotRunning::Unavailable) => self.says(StatusCode::SERVICE_UNAVAILABLE, "resting"),
             Err(error) => {
-                tracing::error!(%error, %project_id, "couldn't wake a shared app");
+                tracing::error!(%error, %project_id, "couldn't look up a shared app's sandbox");
                 self.says(StatusCode::SERVICE_UNAVAILABLE, "resting")
             }
         }
@@ -288,13 +298,19 @@ impl Visit {
         page
     }
 
+    fn inactive(&self) -> Response {
+        let mut page = self.says(StatusCode::SERVICE_UNAVAILABLE, "inactive");
+        page.headers_mut().insert(header::REFRESH, HeaderValue::from_static(LOOK_AGAIN_SECONDS));
+        page
+    }
+
     fn says(&self, status: StatusCode, what: &str) -> Response {
         self.page(status, what, "")
     }
 
     fn page(&self, status: StatusCode, what: &str, more: &str) -> Response {
         let (title, text) = (self.t(&format!("{what}_title")), self.t(&format!("{what}_text")));
-        let html = include_str!("share_door/page.html").replace("{lang}", self.locale.code()).replace("{title}", &title).replace("{text}", &text).replace("{more}", more);
+        let html = include_str!("share_door/page.html").replace("{lang}", self.locale.code()).replace("{title}", &title).replace("{text}", &text).replace("{more}", more).replace("{logo_light}", &LOGO_LIGHT).replace("{logo_dark}", &LOGO_DARK);
         guarded((status, [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], html).into_response())
     }
 
@@ -311,19 +327,24 @@ impl Visit {
     }
 }
 
-async fn wake(state: &AppState, project_id: Uuid) -> Result<bool, sqlx::Error> {
+enum NotRunning {
+    Starting,
+    Inactive,
+    Unavailable,
+}
+
+async fn why_not_running(state: &AppState, project_id: Uuid) -> Result<NotRunning, sqlx::Error> {
     let config = sandbox_config().await;
     let mut conn = state.pool.acquire().await?;
-    let found = availability(&mut conn, project_id, None, config.as_ref()).await?;
-    let (Some(config), Some(found)) = (config, found) else { return Ok(false) };
+    let Some(found) = availability(&mut conn, project_id, None, config.as_ref()).await? else { return Ok(NotRunning::Unavailable) };
+    let Some(status) = found.status.filter(|status| status.desired == Desired::Running) else { return Ok(NotRunning::Inactive) };
     if !found.available {
-        return Ok(false);
+        return Ok(NotRunning::Unavailable);
     }
-    store::want_running(&mut conn, project_id, config.backend.name()).await?;
-    if found.status.is_some_and(|status| status.state == SandboxState::Running) {
+    if status.state == SandboxState::Running {
         store::retry_preview(&mut conn, project_id).await?;
     }
-    Ok(true)
+    Ok(NotRunning::Starting)
 }
 
 async fn outgoing(preview_url: &str, provider: Option<&str>, request: Request) -> Option<reqwest::RequestBuilder> {

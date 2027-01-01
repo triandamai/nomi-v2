@@ -218,25 +218,57 @@ async fn the_token_is_not_saved_readable(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_sleeping_app_wakes_for_a_visitor(pool: PgPool) {
+async fn a_sleeping_app_stays_asleep_and_sends_the_visitor_to_its_owner(pool: PgPool) {
     let _turn = GLOBALS.lock().await;
     let shop = Shop::open(pool.clone()).await;
     let share = shop.share().await;
     shop.is(State::Stopped).await;
     store::want_stopped(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap();
 
-    let (status, headers, page) = shop.knock(&share, "GET", "/menu", &[("accept-language", "id-ID,id;q=0.9")], "").await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(page.contains("Membuka aplikasi..."), "{page}");
-    assert_eq!(headers["refresh"], "3");
-    assert_eq!(store::get(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap().unwrap().desired, Desired::Running);
+    for (spoken, title, ask) in [
+        ("id-ID,id;q=0.9", "Pratinjau ini sedang tidak aktif", "Minta pemilik aplikasi membukanya di Nomi"),
+        ("en", "This preview isn’t active", "Ask the app’s owner to open it in Nomi"),
+    ] {
+        let (status, headers, page) = shop.knock(&share, "GET", "/menu", &[("accept-language", spoken)], "").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(page.contains(title) && page.contains(ask), "{page}");
+        assert!(page.contains("alt=\"Nomi\""), "{page}");
+        assert!(!page.contains("Kasir Kopi Senja"), "{page}");
+        assert_eq!(headers["refresh"], "30");
+    }
+    assert_eq!(store::get(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap().unwrap().desired, Desired::Stopped);
 
     let (status, headers, page) = shop.knock(&share, "GET", "/app.js", &[("sec-fetch-dest", "script")], "").await;
     assert_eq!((status, page.as_str()), (StatusCode::SERVICE_UNAVAILABLE, ""));
     assert!(!headers.contains_key("refresh"));
+}
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_visitor_waits_while_the_owners_app_starts(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let share = shop.share().await;
+    for state in [State::Stopped, State::Starting] {
+        shop.is(state).await;
+        let (status, headers, page) = shop.knock(&share, "GET", "/", &[("accept-language", "id")], "").await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(page.contains("Membuka aplikasi..."), "{page}");
+        assert_eq!(headers["refresh"], "3");
+    }
     shop.is(State::Running).await;
     assert_eq!(shop.visit(&share, "/").await.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_that_never_had_a_sandbox_is_not_given_one_by_a_visitor(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    let share = shop.share().await;
+    sqlx::query("DELETE FROM project_sandboxes WHERE project_id = $1").bind(shop.project).execute(&pool).await.unwrap();
+    let (status, _, page) = shop.knock(&share, "GET", "/", &[("accept-language", "en")], "").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(page.contains("This preview isn’t active"), "{page}");
+    assert!(store::get(&mut pool.acquire().await.unwrap(), shop.project).await.unwrap().is_none());
 }
 
 #[sqlx::test(migrations = "../../migrations")]
