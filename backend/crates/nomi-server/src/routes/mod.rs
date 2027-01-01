@@ -26,6 +26,7 @@ pub mod admin_app_operations;
 pub mod admin_databases;
 pub mod admin_shipyard;
 pub mod admin_usage;
+pub mod admin_user_models;
 pub mod admin_users;
 pub mod attachment_estimate;
 pub mod attachment_uploads;

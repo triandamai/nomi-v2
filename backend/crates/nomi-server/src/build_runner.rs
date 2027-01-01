@@ -1,4 +1,4 @@
-//! `AppBuildRunner` abstraction and concrete runners (`BoatBuildRunner`, `NirvanaBuildRunner`,
+//! `AppBuildRunner` abstraction and concrete runners (`BoatBuildRunner`, `FlyBuildRunner`,
 //! `ShipyardBuildRunner`, and `RoutingBuildRunner`) for compiling user-built Nomi projects into
 //! Cloudflare Workers + Static Assets (`BuildArtifact`).
 
@@ -14,7 +14,6 @@ use nomi_cloudflare::BuildArtifact;
 use nomi_fly::FlyBuildArtifact;
 use nomi_sandbox::boat::{BoatConfig, BoatProvider};
 use nomi_sandbox::fly_sprites::{FlySpritesConfig, FlySpritesProvider};
-use nomi_sandbox::nirvana::{NirvanaConfig, NirvanaProvider};
 use nomi_sandbox::plan::build_archive;
 use nomi_sandbox::{CreateSpec, SandboxId, SandboxProvider, Size, Ttl};
 use nomi_settings::config::BuildRunnerKind;
@@ -830,106 +829,7 @@ impl AppBuildRunner for BoatBuildRunner {
     }
 }
 
-/// Build runner #2: executes builds inside an ephemeral Nirvana sandbox (`NirvanaProvider`).
-pub struct NirvanaBuildRunner {
-    pool: Option<PgPool>,
-    settings_key: Option<[u8; 32]>,
-    http: reqwest::Client,
-    override_provider: Option<Arc<dyn SandboxProvider>>,
-}
-
-impl NirvanaBuildRunner {
-    pub fn new(http: reqwest::Client) -> Self {
-        Self {
-            pool: None,
-            settings_key: None,
-            http,
-            override_provider: None,
-        }
-    }
-
-    pub fn with_db(pool: PgPool, settings_key: Option<[u8; 32]>, http: reqwest::Client) -> Self {
-        Self {
-            pool: Some(pool),
-            settings_key,
-            http,
-            override_provider: None,
-        }
-    }
-
-    pub fn with_provider(provider: Arc<dyn SandboxProvider>) -> Self {
-        Self {
-            pool: None,
-            settings_key: None,
-            http: reqwest::Client::new(),
-            override_provider: Some(provider),
-        }
-    }
-}
-
-#[async_trait]
-impl AppBuildRunner for NirvanaBuildRunner {
-    fn kind(&self) -> BuildRunnerKind {
-        BuildRunnerKind::Nirvana
-    }
-
-    async fn build(&self, req: &BuildRequest) -> Result<BuildArtifact, BuildError> {
-        if let Some(provider) = &self.override_provider {
-            return run_in_sandbox_provider(provider.as_ref(), "nirvana", Size::Small, req).await;
-        }
-        let Some((api_base, api_key, vm_id, image)) =
-            crate::configuration::nirvana_runner_credentials_for(
-                self.pool.as_ref(),
-                self.settings_key.as_ref(),
-            )
-            .await
-        else {
-            return Err(BuildError::Unavailable(
-                "Nirvana build runner has no API key or VM ID configured".to_string(),
-            ));
-        };
-        let provider = NirvanaProvider::new(
-            NirvanaConfig {
-                base_url: api_base,
-                api_key,
-                sandbox_vm_id: vm_id,
-                image,
-            },
-            self.http.clone(),
-        );
-        run_in_sandbox_provider(&provider, "nirvana", Size::Small, req).await
-    }
-
-    async fn build_node(&self, req: &BuildRequest) -> Result<FlyBuildArtifact, BuildError> {
-        if let Some(provider) = &self.override_provider {
-            return run_node_in_sandbox_provider(provider.as_ref(), "nirvana", Size::Small, req)
-                .await;
-        }
-        let Some((api_base, api_key, vm_id, image)) =
-            crate::configuration::nirvana_runner_credentials_for(
-                self.pool.as_ref(),
-                self.settings_key.as_ref(),
-            )
-            .await
-        else {
-            return Err(BuildError::Unavailable(
-                "Nirvana build runner has no API key or VM ID configured".to_string(),
-            ));
-        };
-        let provider = NirvanaProvider::new(
-            NirvanaConfig {
-                base_url: api_base,
-                api_key,
-                sandbox_vm_id: vm_id,
-                image,
-            },
-            self.http.clone(),
-        );
-        run_node_in_sandbox_provider(&provider, "nirvana", Size::Small, req).await
-    }
-}
-
-/// Build runner #3: executes builds inside an ephemeral Fly.io Sprite (`FlySpritesProvider`).
+/// Build runner #2: executes builds inside an ephemeral Fly.io Sprite (`FlySpritesProvider`).
 pub struct FlyBuildRunner {
     pool: Option<PgPool>,
     settings_key: Option<[u8; 32]>,
@@ -1015,7 +915,7 @@ impl AppBuildRunner for FlyBuildRunner {
 }
 
 /// Build runner #4: executes builds inside Nomi's Shipyard sandbox build container
-/// (`nomi-platform / nomi-build-runner`), so `npm run build` succeeds even when Boat, Nirvana,
+/// (`nomi-platform / nomi-build-runner`), so `npm run build` succeeds even when Boat
 /// and Fly.io Sprites are disabled or unavailable.
 pub struct ShipyardBuildRunner {
     pool: PgPool,
@@ -1193,8 +1093,8 @@ impl AppBuildRunner for ShipyardBuildRunner {
     }
 }
 
-/// Orchestrates build execution across the admin-configured priority order (`Boat`, `Nirvana`,
-/// `Fly`, `Shipyard`), automatically falling back when a runner returns `BuildError::Unavailable`
+/// Orchestrates build execution across the admin-configured priority order (`Boat`, `Fly`,
+/// `Shipyard`), automatically falling back when a runner returns `BuildError::Unavailable`
 /// and halting immediately on user code compile errors (`BuildError::CompileFailed`).
 pub struct RoutingBuildRunner {
     pool: Option<PgPool>,
@@ -1215,7 +1115,6 @@ impl RoutingBuildRunner {
             settings_key,
             runners: vec![
                 Arc::new(BoatBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
-                Arc::new(NirvanaBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
                 Arc::new(FlyBuildRunner::with_db(pool.clone(), settings_key, http.clone())),
                 Arc::new(ShipyardBuildRunner::new(pool, http, shipyard, settings_key)),
             ],
@@ -1451,7 +1350,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn boat_and_nirvana_runners_execute_in_sandbox_retry_forced_install_and_cleanup() {
+    async fn boat_and_fly_runners_execute_in_sandbox_retry_forced_install_and_cleanup() {
         let fake = Arc::new(FakeProvider::new());
         let out_tar = build_archive(&[
             (
@@ -1519,9 +1418,9 @@ mod tests {
             "ephemeral sandbox is always deleted"
         );
 
-        // Compile failure inside Nirvana runner propagates CompileFailed and still deletes sandbox.
-        let fake_nirvana = Arc::new(FakeProvider::new());
-        fake_nirvana.on_exec(
+        // Compile failure inside the Fly runner propagates CompileFailed and still deletes sandbox.
+        let fake_fly = Arc::new(FakeProvider::new());
+        fake_fly.on_exec(
             "npm run build",
             ExecOutput {
                 exit_code: Some(1),
@@ -1529,16 +1428,16 @@ mod tests {
                 stderr: "src/routes/+page.svelte:12:5 SyntaxError: Unexpected token".to_string(),
             },
         );
-        let nirvana = NirvanaBuildRunner::with_provider(fake_nirvana.clone());
-        let err = nirvana.build(&req).await.unwrap_err();
+        let fly = FlyBuildRunner::with_provider(fake_fly.clone(), Size::Small);
+        let err = fly.build(&req).await.unwrap_err();
         match err {
             BuildError::CompileFailed { runner, log_tail, .. } => {
-                assert_eq!(runner, "nirvana");
+                assert_eq!(runner, "fly");
                 assert!(log_tail.iter().any(|l| l.contains("SyntaxError")));
             }
             other => panic!("expected CompileFailed, got {other:?}"),
         }
-        assert!(fake_nirvana.calls().iter().any(|c| c.starts_with("delete")));
+        assert!(fake_fly.calls().iter().any(|c| c.starts_with("delete")));
     }
 
     #[tokio::test]
@@ -1665,10 +1564,10 @@ mod tests {
             calls: AtomicUsize::new(0),
             outcome: Err(BuildError::Unavailable("Boat quota reached".into())),
         });
-        let nirvana = Arc::new(StubRunner {
-            kind: BuildRunnerKind::Nirvana,
+        let fly = Arc::new(StubRunner {
+            kind: BuildRunnerKind::Fly,
             calls: AtomicUsize::new(0),
-            outcome: Err(BuildError::Unavailable("Nirvana disabled".into())),
+            outcome: Err(BuildError::Unavailable("Fly disabled".into())),
         });
         let expected_artifact = BuildArtifact::static_only(
             vec![("index.html".into(), b"<h1>Shipyard Fallback</h1>".to_vec())],
@@ -1682,10 +1581,10 @@ mod tests {
         });
 
         let router = RoutingBuildRunner::with_runners(
-            vec![boat.clone(), nirvana.clone(), shipyard.clone()],
+            vec![boat.clone(), fly.clone(), shipyard.clone()],
             vec![
                 BuildRunnerKind::Boat,
-                BuildRunnerKind::Nirvana,
+                BuildRunnerKind::Fly,
                 BuildRunnerKind::Shipyard,
             ],
         );
@@ -1703,7 +1602,7 @@ mod tests {
         let built = router.build_project(&req).await.unwrap();
         assert_eq!(built.runner_used.as_deref(), Some("shipyard"));
         assert_eq!(boat.calls.load(Ordering::SeqCst), 1);
-        assert_eq!(nirvana.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(fly.calls.load(Ordering::SeqCst), 1);
         assert_eq!(shipyard.calls.load(Ordering::SeqCst), 1);
 
         // When primary fails with CompileFailed, fallback runners MUST NOT be invoked.

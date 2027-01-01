@@ -12,14 +12,16 @@ source: Nomi (adapted from Leonxlnx/taste-skill, MIT)
 Make every screen look designed for its real subject rather than assembled from a generic template.
 
 ## Opening and visual restraint
-- Make the offer and next step clear in 3 seconds: let one subject or typographic idea lead, group the words into at most one short paragraph, and push secondary details, terms or extra choices below unless requested up front.
-- Strip template clichés: no pill eyebrows above headings, no `01 / 02 / 03` numbered prefixes, no decorative horizontal rules, no routine trailing arrows on every button, no accent italics, no repeated giant watermark names, no uppercase mono tags, and no cookie-cutter 3-column icon-in-circle card trios.
-- Never nest three visual boxes (no card inside a patterned panel inside a card; no card inside a card for text). Let ordinary repeating items sit directly on the page ground; reserve visible borders or boxes for distinct actionable objects (a plan, product, room, or document).
-- Use serif typography only when the brand identity or request calls for it; otherwise stay with clean sans.
+- Make the offer and next step clear in 3 seconds: one subject or typographic lead, at most one short paragraph, secondary details below.
+- Strip template clichés: no pill eyebrows, `01 / 02 / 03` prefixes, decorative horizontal rules, routine button arrows, accent italics, giant watermarks, uppercase mono tags, or 3-column icon-in-circle card trios.
+- Never nest three visual boxes (no card inside a card). Let repeating items sit directly on the ground; reserve borders/boxes for distinct actionable objects.
+- Keep non-data screens free of scattered floating helper text; progressively disclose extra explanations behind tooltips, popovers, or expand triggers.
+- On redesigns of an existing screen/screenshot, fix UX flaws and delete redundant labels ("Free, no cost") instead of copying broken patterns; preserve brand essence and stay within the same hue family.
+- Use serif typography only when the brand direction asks for it; otherwise stay with clean sans.
 
 ## Material, media and honesty
 - Draw color from real material and light (paper, wood, ceramic, coffee, ink) rather than generic software swatches; keep warm cream only where it separates clearly from neighboring surfaces.
-- Match photograph lighting to the page ground and never mix flat vector illustrations with real photography in the same slot.
+- Match photograph lighting to the page ground and never mix flat vector illustrations with real photography in the same slot. When an empty state or onboarding moment genuinely needs illustration, keep the artwork abstract, minimal and symmetrical so it never competes with real UI.
 - Never invent customer claims, guarantees, fake social proof or artificial urgency. Label sample figures and demo states clearly.
 
 ## Mode-specific pacing and defaults

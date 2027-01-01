@@ -248,12 +248,19 @@ export async function setThinkingLevel(event: ApiEvent, sessionId: string, level
 	return outcome(await call(event, `/api/sessions/${sessionId}/thinking`, { method: 'PUT', body: body({ level }) }), nothing);
 }
 
-/** The models a chat can use, grouped by who pays; nothing when they can't be read. */
+/**
+ * The models a chat can use, grouped by who pays; nothing when they can't be read. One the plan
+ * leaves out isn't offered, as the backend refuses it, unless the chat would start on it anyway.
+ */
 export async function modelOptions(event: ApiEvent): Promise<ModelOptions> {
 	const response = await call(event, '/api/llm/model-options');
 	if (!response.ok) return { groups: [], current: null };
 	const options = (await response.json().catch(() => null)) as Partial<ModelOptions> | null;
-	return { groups: Array.isArray(options?.groups) ? options.groups : [], current: options?.current ?? null };
+	const current = options?.current ?? null;
+	const groups = (Array.isArray(options?.groups) ? options.groups : [])
+		.map((group) => ({ ...group, models: group.models.filter((model) => !model.locked || model.key === current?.key) }))
+		.filter((group) => group.models.length > 0 || group.error);
+	return { groups, current };
 }
 
 /** The model this chat answers with; null when it's the person's default or can't be read. */

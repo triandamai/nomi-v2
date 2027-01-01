@@ -12,6 +12,7 @@
 	import { chatCrewRows, crewIdOf, failureView, mentionOptions, modelMenu, type FailureAction } from '$lib/adapters/chat';
 	import { clock as appClock } from '$lib/clock';
 	import { callJson } from '$lib/chat/client';
+	import { modelSwitchProblem } from '$lib/chat/modelSwitch';
 	import { clock, elapsedLabel } from '$lib/chat/dates';
 	import { connectChat, type ChatEvent } from '$lib/chat/events';
 	import { chatFileName, chatMarkdown } from '$lib/chat/exportChat';
@@ -976,7 +977,7 @@
 	async function useModel(key: string): Promise<boolean> {
 		const result = await callJson(`${api}/model`, { method: 'PUT', body: { key } });
 		if (!result.ok) {
-			toasts.show({ kind: 'error', title: m.model_failed() });
+			toasts.show({ kind: 'error', title: m.model_failed(), detail: modelSwitchProblem(result) });
 			return false;
 		}
 		modelKey = key;

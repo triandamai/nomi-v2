@@ -273,7 +273,7 @@ pub async fn process_turn(
             Err(TurnError::HandedOver)
         }
         Err(err) => {
-            tracing::error!(%session_id, %turn_job_id, error = %err, "turn job execution failed");
+            tracing::error!(%session_id, %turn_job_id, %user_id, model = provider.model_label().as_deref().unwrap_or("unknown"), error = %err, "turn job execution failed");
             record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             // Best-effort: an MQTT publish failure never changes the turn's outcome.
             let retry = nomi_agent_core::content_block::RetryTarget::Turn { turn_job_id };
@@ -1001,6 +1001,7 @@ pub async fn resume_paused_turn_with(
             Ok(TurnOutcome { session_id, reply, message_id: resumed_message_id })
         }
         Err(err) => {
+            tracing::error!(%session_id, %message_id, model = provider.model_label().as_deref().unwrap_or("unknown"), error = %err, "resumed turn failed");
             close_approved_run(&mut db, mqtt, session_id, message_id, &err).await;
             record_failed_turn(&mut db, Some(mqtt), session_id, &err).await;
             let retry = nomi_agent_core::content_block::RetryTarget::LastMessage;

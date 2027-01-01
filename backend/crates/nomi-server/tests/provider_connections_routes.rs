@@ -255,14 +255,82 @@ async fn admins_connect_providers_for_everyone_and_add_their_models(pool: PgPool
     assert_eq!(created["provider"], "openai");
     assert_eq!(created["api_key_masked"], "");
 
-    let (status, body, _) = request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/connections/{id}"), Value::Null, Some(&admin)).await;
-    assert_eq!((status, body["error"].as_str(), body["models"].clone()), (StatusCode::CONFLICT, Some("in_use"), json!(["GPT-5"])));
     let (_, list, _) = request(router.clone(), "GET", "/api/admin/settings/llm/connections", Value::Null, Some(&admin)).await;
     assert_eq!(list["connections"][0]["models_in_use"], json!(["GPT-5"]));
 
     // People see where the model runs by name, not the client Nomi uses for it.
-    let (_, offered, _) = request(router, "GET", "/api/llm/models", Value::Null, Some(&person)).await;
+    let (_, offered, _) = request(router.clone(), "GET", "/api/llm/models", Value::Null, Some(&person)).await;
     assert_eq!(offered["admin_models"][0]["provider_label"], "OpenAI");
+
+    // Disconnecting a provider its models still run on takes those models with it, the default too.
+    let (status, _, text) = request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/connections/{id}"), Value::Null, Some(&admin)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{text}");
+    let (_, list, _) = request(router.clone(), "GET", "/api/admin/settings/llm/connections", Value::Null, Some(&admin)).await;
+    assert!(list["connections"].as_array().unwrap().is_empty());
+    let (_, models, _) = request(router, "GET", "/api/admin/settings/llm/models", Value::Null, Some(&admin)).await;
+    assert_eq!(models, json!([]));
+}
+
+/// A provider speaking OpenAI's API that lists an embedding model, for these keys only.
+async fn openai_embeddings(keys: &[&str]) -> MockServer {
+    let server = MockServer::start().await;
+    for key in keys {
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .and(header("authorization", format!("Bearer {key}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": "gpt-5" }, { "id": "text-embedding-3-small" }] })))
+            .mount(&server)
+            .await;
+    }
+    server
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn embedding_runs_on_a_provider_already_connected(pool: PgPool) {
+    let provider = openai_embeddings(&["sk-shared", "sk-rotated"]).await;
+    let router = build_router(test_state(pool.clone()));
+    let admin = sign_up_admin(router.clone(), &pool, "admin@example.com").await;
+    let connect = json!({ "provider_id": "openai", "api_key": "sk-shared", "base_url": provider.uri() });
+    let (_, connection, _) = request(router.clone(), "POST", "/api/admin/settings/llm/connections", connect, Some(&admin)).await;
+    let id = connection["id"].as_str().unwrap();
+
+    // Its models are found with the connection's own key: nothing is typed again.
+    let (status, found, text) = request(router.clone(), "POST", "/api/admin/settings/embedding/fetch-models", json!({ "connection_id": id }), Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!(found["models"], json!([{ "id": "text-embedding-3-small", "label": null }]));
+
+    let save = json!({ "connection_id": id, "model_id": "text-embedding-3-small" });
+    let (status, saved, text) = request(router.clone(), "PUT", "/api/admin/settings/embedding", save, Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    assert_eq!((saved["provider"].as_str(), saved["connection_id"].as_str(), saved["connection_label"].as_str()), (Some("openai"), Some(id), Some("OpenAI")));
+    let (_, read, _) = request(router.clone(), "GET", "/api/admin/settings/embedding", Value::Null, Some(&admin)).await;
+    assert_eq!((read["connection_id"].as_str(), read["model_id"].as_str()), (Some(id), Some("text-embedding-3-small")));
+
+    // A key changed on the provider is the key embedding uses.
+    let (status, _, text) = request(router.clone(), "PUT", &format!("/api/admin/settings/llm/connections/{id}"), json!({ "api_key": "sk-rotated" }), Some(&admin)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let config = nomi_server::bootstrap::stored_embedding_config(&pool, &nomi_test_support::TEST_SETTINGS_KEY).await.unwrap();
+    assert_eq!((config.api_key.as_str(), config.base_url.as_deref(), config.model_id.as_str()), ("sk-rotated", Some(provider.uri().as_str()), "text-embedding-3-small"));
+
+    // Disconnected, embedding keeps the last key it had rather than stopping.
+    request(router.clone(), "DELETE", &format!("/api/admin/settings/llm/connections/{id}"), Value::Null, Some(&admin)).await;
+    let (_, read, _) = request(router, "GET", "/api/admin/settings/embedding", Value::Null, Some(&admin)).await;
+    assert_eq!((read["connection_id"].clone(), read["provider"].as_str()), (Value::Null, Some("openai")));
+    let config = nomi_server::bootstrap::stored_embedding_config(&pool, &nomi_test_support::TEST_SETTINGS_KEY).await.unwrap();
+    assert_eq!(config.api_key, "sk-rotated");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn embedding_refuses_a_provider_that_cannot_embed(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let admin = sign_up_admin(router.clone(), &pool, "admin@example.com").await;
+    sqlx::query("INSERT INTO llm_provider_connections (provider_id, label, kind, auth_type) VALUES ('deepseek', 'DeepSeek', 'deepseek', 'api_key')").execute(&pool).await.unwrap();
+    let (id,): (uuid::Uuid,) = sqlx::query_as("SELECT id FROM llm_provider_connections").fetch_one(&pool).await.unwrap();
+    let save = json!({ "connection_id": id, "model_id": "embed" });
+    let (status, _, text) = request(router.clone(), "PUT", "/api/admin/settings/embedding", save, Some(&admin)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{text}");
+    let (status, _, _) = request(router, "PUT", "/api/admin/settings/embedding", json!({ "connection_id": uuid::Uuid::new_v4(), "model_id": "embed" }), Some(&admin)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -339,4 +407,169 @@ async fn a_key_whose_balance_ran_out_says_so_on_its_connection(pool: PgPool) {
     let row = &list["connections"][0];
     assert_eq!(row["status"], "balance_empty");
     assert!(row["checked_at"].is_string());
+}
+
+const REPLY: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n",
+    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+    "data: [DONE]\n\n",
+);
+
+fn say_hi() -> nomi_llm::LlmRequest {
+    nomi_llm::LlmRequest {
+        system: None,
+        messages: vec![nomi_llm::LlmMessage { role: nomi_llm::LlmRole::User, content: vec![nomi_llm::ContentBlock::Text { text: "hi".into() }] }],
+        tools: vec![],
+        max_tokens: 10,
+        enable_reasoning: false,
+        reasoning_effort: Default::default(),
+    }
+}
+
+async fn user_id_of(pool: &PgPool, email: &str) -> uuid::Uuid {
+    sqlx::query_scalar("SELECT user_id FROM web_credentials WHERE email = $1").bind(email).fetch_one(pool).await.unwrap()
+}
+
+/// Connects a provider of the person's own at `server` and runs their chats on it.
+async fn runs_on_their_own(pool: &PgPool, user: uuid::Uuid, provider_id: &str, server: &MockServer) -> uuid::Uuid {
+    use nomi_settings::provider_connections::{create_connection, NewConnection, Scope};
+    let connection = create_connection(
+        pool,
+        Scope::User(user),
+        NewConnection {
+            provider_id,
+            label: provider_id,
+            kind: "openai_compatible",
+            auth_type: "api_key",
+            api_key_encrypted: Some(nomi_settings::crypto::encrypt(&nomi_test_support::TEST_SETTINGS_KEY, "sk-theirs")),
+            base_url: Some(&server.uri()),
+            headers_encrypted: None,
+            updated_by: user,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    assert!(nomi_settings::llm_models::set_user_llm_selection_connection(pool, user, connection, "their/model", "Theirs").await.unwrap());
+    connection
+}
+
+async fn nomis_model(pool: &PgPool, by: uuid::Uuid) {
+    sqlx::query("INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, is_default, updated_by) VALUES ('Nomi model', 'fake', 'fake', $1, true, $2)")
+        .bind(nomi_settings::crypto::encrypt(&nomi_test_support::TEST_SETTINGS_KEY, "nomi-key"))
+        .bind(by)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn memory_runs_on_nomis_model_never_on_a_persons_own_provider(pool: PgPool) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream")).expect(0).mount(&server).await;
+    let router = build_router(test_state(pool.clone()));
+    sign_up(router, "ana@example.com").await;
+    let ana = user_id_of(&pool, "ana@example.com").await;
+    runs_on_their_own(&pool, ana, "commandcode", &server).await;
+    nomis_model(&pool, ana).await;
+    let key = nomi_test_support::TEST_SETTINGS_KEY;
+
+    let provider = nomi_server::bootstrap::build_llm_provider_for_memory(&pool, ana, &key, reqwest::Client::new()).await;
+    assert!(nomi_llm::complete(provider.as_ref(), say_hi()).await.is_ok());
+
+    // Past the allowance, memory waits: it doesn't turn to their key.
+    sqlx::query("INSERT INTO user_subscriptions (user_id, plan_id, quota_override) SELECT $1, id, 0 FROM plans WHERE is_default ON CONFLICT (user_id) DO UPDATE SET quota_override = 0, override_until = NULL")
+        .bind(ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let provider = nomi_server::bootstrap::build_llm_provider_for_memory(&pool, ana, &key, reqwest::Client::new()).await;
+    assert!(matches!(nomi_llm::complete(provider.as_ref(), say_hi()).await, Err(nomi_llm::LlmError::QuotaExceeded)));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn commandcode_gets_one_session_id_per_chat(pool: PgPool) {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream")).mount(&server).await;
+    let router = build_router(test_state(pool.clone()));
+    sign_up(router, "ana@example.com").await;
+    let ana = user_id_of(&pool, "ana@example.com").await;
+    runs_on_their_own(&pool, ana, "commandcode", &server).await;
+    let key = nomi_test_support::TEST_SETTINGS_KEY;
+    let chat = uuid::Uuid::new_v4();
+
+    for _ in 0..2 {
+        let purpose = nomi_server::bootstrap::ModelPurpose::Chat;
+        let provider = nomi_server::bootstrap::build_llm_provider_in_session(&pool, ana, chat, &key, reqwest::Client::new(), purpose).await;
+        nomi_llm::complete(provider.as_ref(), say_hi()).await.unwrap();
+    }
+    let provider = nomi_server::bootstrap::build_llm_provider_for_user(&pool, ana, &key, reqwest::Client::new()).await;
+    nomi_llm::complete(provider.as_ref(), say_hi()).await.unwrap();
+
+    let sent: Vec<Vec<String>> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.headers.get_all("CommandCode-Session-Id").iter().map(|v| v.to_str().unwrap().to_string()).collect())
+        .collect();
+    assert_eq!(sent[0], vec![chat.to_string()]);
+    assert_eq!(sent[1], sent[0], "the same chat keeps its id");
+    assert_eq!(sent[2].len(), 1, "work outside a chat has an id too");
+    assert_ne!(sent[2], sent[0]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_admin_sees_and_deletes_the_models_a_person_added(pool: PgPool) {
+    let server = MockServer::start().await;
+    let router = build_router(test_state(pool.clone()));
+    let boss = sign_up_admin(router.clone(), &pool, "boss@example.com").await;
+    let ana_token = sign_up(router.clone(), "ana@example.com").await;
+    sign_up(router.clone(), "budi@example.com").await;
+    let ana = user_id_of(&pool, "ana@example.com").await;
+    let budi = user_id_of(&pool, "budi@example.com").await;
+    let connection = runs_on_their_own(&pool, ana, "commandcode", &server).await;
+    let uri = format!("/api/admin/users/{ana}/models");
+
+    let (status, listed, text) = request(router.clone(), "GET", &uri, Value::Null, Some(&boss)).await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    let models = listed["models"].as_array().unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0]["id"], connection.to_string());
+    assert_eq!(models[0]["provider"], "CommandCode");
+    assert_eq!(models[0]["model_id"], "their/model");
+    assert_eq!(models[0]["in_use"], true);
+    assert!(!text.contains("theirs\"") && !text.contains("sk-"), "no part of the key: {text}");
+
+    // Only through its owner, and only for people who may manage users.
+    let one = format!("{uri}/{connection}");
+    assert_eq!(request(router.clone(), "DELETE", &format!("/api/admin/users/{budi}/models/{connection}"), Value::Null, Some(&boss)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(request(router.clone(), "GET", &uri, Value::Null, Some(&ana_token)).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(request(router.clone(), "DELETE", &one, Value::Null, Some(&ana_token)).await.0, StatusCode::FORBIDDEN);
+
+    assert_eq!(request(router.clone(), "DELETE", &one, Value::Null, Some(&boss)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(request(router.clone(), "GET", &uri, Value::Null, Some(&boss)).await.1["models"], json!([]));
+    assert_eq!(request(router.clone(), "DELETE", &one, Value::Null, Some(&boss)).await.0, StatusCode::NOT_FOUND);
+
+    // A key saved the old way, without a connection, is listed and deleted too.
+    nomi_settings::llm_models::set_user_llm_selection_custom(
+        &pool,
+        ana,
+        nomi_settings::llm_models::CustomLlmSelection {
+            label: "My key",
+            provider: "openai",
+            model_id: "gpt-5",
+            api_key_encrypted: nomi_settings::crypto::encrypt(&nomi_test_support::TEST_SETTINGS_KEY, "sk-old"),
+            base_url: None,
+        },
+    )
+    .await
+    .unwrap();
+    let (_, listed, _) = request(router.clone(), "GET", &uri, Value::Null, Some(&boss)).await;
+    assert_eq!(listed["models"][0]["id"], "saved-key");
+    assert_eq!(listed["models"][0]["label"], "My key");
+    assert_eq!(request(router.clone(), "DELETE", &format!("{uri}/saved-key"), Value::Null, Some(&boss)).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(request(router.clone(), "GET", &uri, Value::Null, Some(&boss)).await.1["models"], json!([]));
+    let left = nomi_settings::llm_models::get_user_llm_selection(&pool, ana).await.unwrap().unwrap();
+    assert!(left.custom_api_key_encrypted.is_none() && left.custom_provider.is_none());
 }

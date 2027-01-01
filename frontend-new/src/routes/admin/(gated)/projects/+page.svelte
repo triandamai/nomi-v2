@@ -130,7 +130,7 @@
 			{#snippet cell(row, column)}
 				{#if column.key === 'project'}
 					<span class="flex min-w-0 flex-col">
-						<span class="font-mono font-medium text-text">{row.name}</span>
+						<a href="/admin/projects/{row.id}" class="font-mono font-medium {link}" aria-label={m.admin_project_open({ project: row.name })}>{row.name}</a>
 						{#if row.workspace}<span class="text-caption text-text-3">{row.workspace}</span>{/if}
 					</span>
 				{:else if column.key === 'owner'}

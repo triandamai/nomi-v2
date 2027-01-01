@@ -146,3 +146,9 @@ export function deploymentRow(entry: DeploymentEntry, language: string): LogRow 
 		output: entry.output,
 	};
 }
+
+/** A line on one project's own page: it leads with what happened, without the project and owner the page already names. */
+export function inProject(row: LogRow): LogRow {
+	const repeats: string[] = [m.admin_logs_f_owner(), m.admin_logs_f_project()];
+	return { ...row, title: row.about, about: '', facts: row.facts.filter((fact) => !repeats.includes(fact.label)) };
+}

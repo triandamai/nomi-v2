@@ -1046,7 +1046,8 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/admin/projects/:id",
-            patch(crate::routes::admin_projects::update)
+            get(crate::routes::admin_projects::show)
+                .patch(crate::routes::admin_projects::update)
                 .delete(crate::routes::admin_projects::delete),
         )
         .route(
@@ -1113,6 +1114,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/users/:id/projects",
             get(crate::routes::admin_projects::list_for_user),
+        )
+        .route(
+            "/api/admin/users/:id/models",
+            get(crate::routes::admin_user_models::list),
+        )
+        .route(
+            "/api/admin/users/:id/models/:model_id",
+            delete(crate::routes::admin_user_models::remove),
         )
         .route(
             "/api/admin/users/:id/storage",

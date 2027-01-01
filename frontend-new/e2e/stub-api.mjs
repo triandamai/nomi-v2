@@ -1130,6 +1130,7 @@ function createStubUuid(prefix) {
 	return `${prefix}-0000-4000-8000-${tail}`;
 }
 
+const deletedUserModels = {};
 const server = createServer((req, res) => {
 	if (req.method === 'POST' && req.url === '/api/auth/refresh') {
 		let body = '';
@@ -1247,6 +1248,7 @@ const server = createServer((req, res) => {
 	const authHeader = req.headers.authorization ?? '';
 	const isAdminToken =
 		authHeader === 'Bearer e2e-admin-token' ||
+		authHeader === 'Bearer e2e-admin-manager' ||
 		authHeader === 'Bearer e2e-admin-empty' ||
 		authHeader === 'Bearer e2e-admin-error';
 	if (isAdminToken && req.url === '/api/whoami') {
@@ -1256,10 +1258,11 @@ const server = createServer((req, res) => {
 				JSON.stringify({
 					permissions: [
 						'nomi:admin:dashboard:[view,write,manage]',
-						'nomi:admin:user:[view]',
+						authHeader === 'Bearer e2e-admin-manager' ? 'nomi:admin:user:[view,write,manage]' : 'nomi:admin:user:[view]',
 						'nomi:admin:waitlist:[view,write,manage]',
 						'nomi:admin:observability:[view]',
 						'nomi:admin:projects:[view]',
+						'nomi:admin:models:[view,write,manage]',
 					],
 				}),
 			);
@@ -1393,6 +1396,68 @@ const server = createServer((req, res) => {
 			],
 		});
 	}
+	if (isAdminToken && /^\/api\/admin\/projects(\?.*)?$/.test(req.url ?? '')) {
+		const row = (n, name, owner_email, workspace, sandbox_phase, open_issues, issues) => ({ id: `c1a1c2d4-0000-4000-8000-00000000000${n}`, org_id: 'o-kopi', name, owner_email, workspace, runtime: 'sandbox', created_at: '2026-12-01T08:00:00Z', sandbox_phase, sandbox_records: 2, open_issues, issues });
+		return sendJson(res, 200, {
+			projects: [
+				row(1, 'Kasir Kopi', 'sari@kopikita.id', 'Kopi Kita', 'running', 1, 2),
+				row(2, 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan', 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id', 'Batik Nusantara', 'stopped', 0, 0),
+			],
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects\/c1a1c2d4-0000-4000-8000-00000000000[12]$/.test(req.url ?? '')) {
+		if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'failed to read the project' });
+		const id = req.url.split('/').pop();
+		const kasir = id.endsWith('1');
+		return sendJson(res, 200, {
+			id, org_id: 'o-kopi', name: kasir ? 'Kasir Kopi' : 'Katalog Batik Nusantara untuk Toko Ibu Ratna Pekalongan',
+			owner_email: kasir ? 'sari@kopikita.id' : 'ratna.kusumawardhani@batiknusantara-pekalongan.co.id', workspace: kasir ? 'Kopi Kita' : 'Batik Nusantara',
+			runtime: 'sandbox', created_at: '2026-12-01T08:00:00Z', sandbox_phase: 'running', sandbox_records: 2, open_issues: 1, issues: 2,
+		});
+	}
+	if (isAdminToken && /^\/api\/admin\/projects\/c1a1c2d4-0000-4000-8000-00000000000[12]\/issues$/.test(req.url ?? '')) {
+		return sendJson(res, 200, {
+			project: { id: req.url.split('/')[4], name: 'Kasir Kopi' },
+			issues: [
+				{ number: 2, title: 'Struk tidak tercetak setelah bayar', kind: 'bug', severity: 'high', status: 'open', column_name: 'To do', created_at: '2026-12-28T08:00:00Z', updated_at: '2026-12-29T08:00:00Z', closed_at: null },
+				{ number: 1, title: 'Typo di menu minuman', kind: 'bug', severity: 'low', status: 'closed', column_name: 'Done', created_at: '2026-12-20T08:00:00Z', updated_at: '2026-12-21T08:00:00Z', closed_at: '2026-12-21T08:00:00Z' },
+			],
+		});
+	}
+	const adminUser = isAdminToken && /^\/api\/admin\/users\/(models-[a-z-]+)(\/models(?:\/([^/?]+))?)?$/.exec(req.url ?? '');
+	if (adminUser) {
+		const [, id, list, model] = adminUser;
+		const gone = (deletedUserModels[id] ??= new Set());
+		if (req.method === 'DELETE') {
+			gone.add(model);
+			return res.writeHead(204).end();
+		}
+		if (list) {
+			const models = [
+				{ id: 'conn-commandcode', label: 'CommandCode', provider: 'CommandCode', model_id: 'claude-fable-5', in_use: true, status: 'rejected', created_at: '2026-12-20T08:00:00Z' },
+				{ id: 'saved-key', label: 'My key', provider: 'OpenAI', model_id: 'gpt-5-mini', in_use: false, status: 'ok', created_at: null },
+			];
+			return sendJson(res, 200, { models: models.filter((each) => !gone.has(each.id)) });
+		}
+		return sendJson(res, 200, { id, email: 'sari@kopikita.id', created_at: '2026-06-01T08:00:00Z', is_platform_admin: false, display_name: 'Sari', username: 'sari', plan_name: 'Starter', custom_quota: false, monthly_tokens: 1_000_000, tokens_used: 120_000, tokens_all_time: 500_000, project_count: 2, permissions: [], memberships: [] });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/models')) {
+		if (req.method === 'DELETE') return res.writeHead(204).end();
+		const model = (id, label, model_id, over) => ({ id, label, provider: 'openai', model_id, base_url: null, is_default: false, api_key_masked: '', connection_id: 'conn-openai', connection_label: 'OpenAI', input_usd_per_mtok: 0.3, output_usd_per_mtok: 2.5, cached_input_usd_per_mtok: null, is_files_model: false, is_coding_model: false, is_design_model: false, is_design_pictures_model: false, media_inputs: null, media_support: ['image'], enabled: true, ...over });
+		return sendJson(res, 200, [
+			model('m-flash', 'DeepSeek V4.1 Flash', 'deepseek-v4.1-flash', { is_default: true, provider: 'deepseek', connection_id: 'conn-deepseek', connection_label: 'DeepSeek', media_support: [] }),
+			model('m-gpt', 'GPT-5 mini', 'gpt-5-mini', { is_files_model: true }),
+			model('m-old', 'GPT-4o', 'gpt-4o', { enabled: false }),
+		]);
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/connections')) {
+		const connection = (id, provider_id, label, kind, models_in_use) => ({ id, provider_id, label, kind, auth_type: 'api_key', base_url: null, header_names: [], api_key_masked: '...9f2c', created_at: '2026-12-01T08:00:00Z', models_in_use });
+		return sendJson(res, 200, { connections: [connection('conn-deepseek', 'deepseek', 'DeepSeek', 'deepseek', ['DeepSeek V4.1 Flash']), connection('conn-openai', 'openai', 'OpenAI', 'openai', ['GPT-5 mini', 'GPT-4o'])] });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/settings/embedding')) {
+		if (req.method === 'PUT') return sendJson(res, 200, { provider: 'openai', model_id: 'text-embedding-3-small', base_url: null, api_key_masked: '...9f2c', connection_id: 'conn-openai', connection_label: 'OpenAI' });
+		return sendJson(res, 404, { error: 'settings not configured' });
+	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/logs/')) {
 		const asked = new URL(req.url, 'http://stub');
 		const answer = (code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
@@ -1427,7 +1492,8 @@ const server = createServer((req, res) => {
 		const q = asked.searchParams.get('q')?.toLowerCase();
 		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (entry.problems ?? []).some((each) => each.kind !== 'retried');
 		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.split('/').pop()] ?? []);
-		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
+		const project = asked.searchParams.get('project');
+		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (!project || entry.project_id === project) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
 		const page = Number(asked.searchParams.get('page') ?? '1');
 		return answer(200, { entries, page, more: page === 1 && entries.length > 3 });
 	}

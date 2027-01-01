@@ -276,22 +276,22 @@ async fn admin_can_switch_providers_and_toggle_each_provider(pool: PgPool) {
             "provider": "boat",
             "boat_enabled": "off",
             "api_key": "boat-key-123",
-            "nirvana_enabled": "on",
-            "nirvana_api_key": "nirvana-key-456",
-            "nirvana_vm_id": "vm-42"
+            "fly_enabled": "on",
+            "fly_api_token": "fm2_key_456",
+            "fly_egress_domains": "registry.npmjs.org"
         }
     });
     assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(setup)).await.0, StatusCode::OK);
     assert!(nomi_server::configuration::sandbox_config().await.is_none());
 
-    let switch_to_nirvana = json!({ "values": { "provider": "nirvana" } });
-    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(switch_to_nirvana)).await.0, StatusCode::OK);
-    let config = nomi_server::configuration::sandbox_config().await.expect("nirvana enabled");
-    assert_eq!(config.backend.name(), "nirvana");
-    assert_eq!(config.api_key, "nirvana-key-456");
+    let switch_to_fly = json!({ "values": { "provider": "fly" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(switch_to_fly)).await.0, StatusCode::OK);
+    let config = nomi_server::configuration::sandbox_config().await.expect("fly enabled");
+    assert_eq!(config.backend.name(), "fly");
+    assert_eq!(config.api_key, "fm2_key_456");
 
-    let disable_nirvana = json!({ "values": { "nirvana_enabled": "off" } });
-    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(disable_nirvana)).await.0, StatusCode::OK);
+    let disable_fly = json!({ "values": { "fly_enabled": "off" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(disable_fly)).await.0, StatusCode::OK);
     assert!(nomi_server::configuration::sandbox_config().await.is_none());
 }
 

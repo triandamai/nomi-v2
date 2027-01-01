@@ -13,7 +13,7 @@ Use color for hierarchy, state and recognition rather than decorating every card
 
 ## Palette and semantic tokens
 - Build from one neutral ramp (canvas, surface, subtle surface, border, muted text, primary text), one accent ramp, and only the semantic status colors the screen renders (success, warning, danger).
-- Keep neutrals in one hue family across light and dark modes.
+- Use neutral untinted text colors in light and dark modes (pure black, white, or untinted greys), while keeping surface neutrals in one consistent family.
 - Define raw values once, then reference semantic tokens everywhere (`--background`, `--surface`, `--border`, `--foreground`, `--muted-foreground`, `--primary`, `--primary-foreground`, `--destructive`). Never reuse a border token as text or a text token as a border.
 - Prefer `oklch()` in Tailwind v4 (`layout.css`) for even lightness steps, or stay consistent with hex when matching Sora's `.pen` tokens.
 
@@ -22,7 +22,7 @@ Use color for hierarchy, state and recognition rather than decorating every card
 - Give each hue one meaning across the app (hues within 15 degrees read as the same color). Never use danger/red for a decorative accent.
 - Never let color alone carry status, active state or error; pair with text, an icon, weight or underline.
 - On dark themes, communicate elevation through lighter surface steps rather than heavy black shadows.
-- Skip generic AI color clichés (unrequested purple glow or sparkles on AI features); lift focal cards with surface and shadow rather than a fake accent focus-ring halo.
+- Skip generic AI color clichés (unrequested purple glow or sparkles on AI features) and never use soft background gradients to fill an empty canvas; lift focal cards with surface and shadow rather than a fake accent focus-ring halo.
 
 ## Contrast minimums
 Measure every foreground against the actual surface directly behind it (card, badge, tinted banner, photo overlay):

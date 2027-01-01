@@ -38,6 +38,8 @@ pub enum ModelPurpose {
     Chat,
     Coding,
     Design,
+    /// Memory's background work: one of Nomi's models, never a key or provider of the person's own.
+    Memory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,17 @@ pub async fn build_llm_provider_for_user(
     http_client: reqwest::Client,
 ) -> Arc<dyn LlmProvider> {
     build_llm_provider_for(pool, user_id, settings_key, http_client, ModelPurpose::Chat).await
+}
+
+/// What the memory worker thinks with for this person: the one of Nomi's models they picked, else
+/// the default. It counts toward their allowance, and waits once that is used up.
+pub async fn build_llm_provider_for_memory(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    settings_key: &[u8; 32],
+    http_client: reqwest::Client,
+) -> Arc<dyn LlmProvider> {
+    build_llm_provider_for(pool, user_id, settings_key, http_client, ModelPurpose::Memory).await
 }
 
 pub async fn build_llm_provider_for_admin_model(
@@ -171,7 +184,7 @@ async fn build_llm_provider(
     if !tag.own_key {
         match crate::quota::usage(pool, billing_user_id).await {
             Ok(usage) => {
-                let own = if usage.standing() == crate::quota::Standing::UsedUp {
+                let own = if usage.standing() == crate::quota::Standing::UsedUp && purpose != ModelPurpose::Memory {
                     saved_own_key(pool, user_id, settings_key).await
                 } else {
                     None
@@ -191,6 +204,9 @@ async fn build_llm_provider(
             // A failed check never stops anyone.
             Err(e) => tracing::warn!(error = %e, %billing_user_id, "failed to check the token quota"),
         }
+    }
+    if let Some(session_id) = session_id {
+        nomi_llm::catalog::keep_session(&mut model_config.extra_headers, &session_id.to_string());
     }
     let primary_admin_id = tag.admin_model_id;
     let meter_user = if tag.own_key { user_id } else { billing_user_id };
@@ -288,7 +304,7 @@ impl LlmProvider for TurnProvider {
         let has_its_own = match purpose {
             ModelPurpose::Design => true,
             ModelPurpose::Coding => self.builds_first().await,
-            ModelPurpose::Chat => false,
+            ModelPurpose::Chat | ModelPurpose::Memory => false,
         };
         if !has_its_own {
             return None;
@@ -399,7 +415,7 @@ pub(crate) async fn connection_model_config(
         Some(encrypted) => decrypt(encrypted)?,
         None => String::new(),
     };
-    let extra_headers = match &connection.headers_encrypted {
+    let mut extra_headers: Vec<(String, String)> = match &connection.headers_encrypted {
         Some(encrypted) => serde_json::from_str::<Vec<StoredHeader>>(&decrypt(encrypted)?)
             .map_err(|e| tracing::error!(%connection_id, error = %e, "unreadable provider connection headers"))
             .ok()?
@@ -408,6 +424,9 @@ pub(crate) async fn connection_model_config(
             .collect(),
         None => Vec::new(),
     };
+    if let Some(header) = nomi_llm::catalog::session_header(&connection.provider_id) {
+        extra_headers.push((header.to_string(), uuid::Uuid::new_v4().to_string()));
+    }
     // A catalog provider's address comes from the catalog unless it was changed when connecting.
     let base_url = connection.base_url.or_else(|| nomi_llm::catalog::provider(&connection.provider_id).and_then(|p| p.default_base_url.clone()));
     Some(ModelConfig { provider: llm_provider_kind_from_str(&connection.kind)?, model_id, api_key, base_url, extra_headers })
@@ -510,6 +529,9 @@ async fn resolve_regular_with_billing(
         if let Some(resolved) = resolve_design_model(pool, user_id, settings_key).await {
             return resolved;
         }
+    }
+    if purpose == ModelPurpose::Memory {
+        return resolve_model(pool, user_id, settings_key, false).await;
     }
     resolve_llm_model_with_media(pool, user_id, settings_key).await
 }
@@ -669,6 +691,11 @@ async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
 
 /// [`resolve_llm_model`], plus what that model can open besides text.
 async fn resolve_llm_model_with_media(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32]) -> (ModelConfig, ModelTag, MediaSupport) {
+    resolve_model(pool, user_id, settings_key, true).await
+}
+
+/// The person's model; with `own_allowed` off, always one of Nomi's.
+async fn resolve_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32], own_allowed: bool) -> (ModelConfig, ModelTag, MediaSupport) {
     let selection = settings::llm_models::get_user_llm_selection(pool, user_id)
         .await
         .expect("failed to query user_llm_selections");
@@ -693,8 +720,10 @@ async fn resolve_llm_model_with_media(pool: &PgPool, user_id: uuid::Uuid, settin
                 }
             }
             // Referenced admin model no longer exists — fall through to the default below.
-        } else if let Some(resolved) = own_model(pool, user_id, settings_key, row).await {
-            return resolved;
+        } else if own_allowed {
+            if let Some(resolved) = own_model(pool, user_id, settings_key, row).await {
+                return resolved;
+            }
         }
         // Their own key couldn't be used (unreadable, or the connection is gone): the default below.
     }
@@ -728,6 +757,44 @@ async fn resolve_llm_model_with_media(pool: &PgPool, user_id: uuid::Uuid, settin
     (config, tag, support)
 }
 
+/// The embedding model saved under Models → Embedding, if one is. One set up from a connected
+/// provider uses that provider's key and address as they are now; once the provider is removed, the
+/// ones copied from it.
+pub async fn stored_embedding_config(pool: &PgPool, settings_key: &[u8; 32]) -> Option<EmbeddingConfig> {
+    let row = settings::get_settings(pool, "embedding").await.expect("failed to query provider_settings")?;
+    let provider = match embedding_provider_kind_from_str(&row.provider) {
+        Ok(provider) => provider,
+        Err(e) => {
+            tracing::error!(error = %e, "stored embedding provider settings are invalid; falling back to env vars");
+            return None;
+        }
+    };
+    let connection = match row.connection_id {
+        Some(id) => settings::provider_connections::get_connection(pool, settings::provider_connections::Scope::Admin, id)
+            .await
+            .map_err(|e| tracing::error!(%id, error = %e, "failed to load the embedding provider connection; using the saved key"))
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let (encrypted, base_url) = match &connection {
+        Some(connection) => (connection.api_key_encrypted.clone().unwrap_or_default(), connection.base_url.clone()),
+        None => (row.api_key_encrypted.clone(), row.base_url.clone()),
+    };
+    let api_key = if encrypted.is_empty() {
+        String::new()
+    } else {
+        match settings::crypto::decrypt(settings_key, &encrypted) {
+            Ok(key) => key,
+            Err(e) => {
+                tracing::error!(error = %e, "failed to decrypt stored embedding api key; falling back to env vars");
+                return None;
+            }
+        }
+    };
+    Some(EmbeddingConfig { provider, model_id: row.model_id, api_key, base_url })
+}
+
 /// The embedding model Nomi uses, metered for `user_id` (Admin → Usage).
 pub async fn build_embedding_provider_from_settings_or_env(
     pool: &PgPool,
@@ -735,25 +802,7 @@ pub async fn build_embedding_provider_from_settings_or_env(
     http_client: reqwest::Client,
     user_id: Option<uuid::Uuid>,
 ) -> Arc<dyn EmbeddingProvider> {
-    let row = settings::get_settings(pool, "embedding").await.expect("failed to query provider_settings");
-
-    let from_row = row.and_then(|row| {
-        let api_key = match settings::crypto::decrypt(settings_key, &row.api_key_encrypted) {
-            Ok(key) => key,
-            Err(e) => {
-                tracing::error!(error = %e, "failed to decrypt stored embedding api key; falling back to env vars");
-                return None;
-            }
-        };
-        let provider = match embedding_provider_kind_from_str(&row.provider) {
-            Ok(provider) => provider,
-            Err(e) => {
-                tracing::error!(error = %e, "stored embedding provider settings are invalid; falling back to env vars");
-                return None;
-            }
-        };
-        Some(EmbeddingConfig { provider, model_id: row.model_id, api_key, base_url: row.base_url })
-    });
+    let from_row = stored_embedding_config(pool, settings_key).await;
 
     let embedding_config = match from_row {
         Some(config) => config,
