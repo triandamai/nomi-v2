@@ -436,4 +436,29 @@ mod tests {
         assert!(rendered.contains("plain version"), "taste must include plain-version benchmark");
         assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
     }
+
+    #[test]
+    fn koda_and_sora_question_every_element_before_showing_it_and_never_cut_what_was_asked_for() {
+        for audience in [Audience::Koda, Audience::Sora] {
+            let rendered = render_for_brief(&CraftContext {
+                audience,
+                static_canvas: false,
+                is_landing_or_media: false,
+                has_approved_design: false,
+                is_revision: false,
+                page_count: 1,
+                request_text: "Layar jadwal barbershop 4 kursi",
+            });
+            let pass = rendered.split("## Subtract before showing").nth(1).expect("the deletion pass is always there");
+            let pass = pass.split("\n## ").next().unwrap();
+            for question in ["help the person do", "already say it", "belong at this step"] {
+                assert!(pass.contains(question), "{question} is missing: {pass}");
+            }
+            for kept in ["asked for", "price", "error", "accessible label", "`LOCKED`"] {
+                assert!(pass.contains(kept), "{kept} must be safe from cuts: {pass}");
+            }
+            assert!(pass.contains("no feature nobody asked for"), "{pass}");
+            assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
+        }
+    }
 }
