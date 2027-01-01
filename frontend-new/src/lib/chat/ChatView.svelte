@@ -1261,7 +1261,7 @@
 
 	// Delete reply (Share & delete yoVD6, steps 4–5): asked first in an action sheet that says what
 	// goes with it (the backend's preview: what the reply's cards made); then a placeholder stands
-	// in the thread and the toast offers Undo for ten seconds before the reply goes for good, as a
+	// in the thread and offers Undo (on a computer a toast does too) for ten seconds before the reply goes for good, as a
 	// deleted chat does (the backend can't bring a reply back). Leaving the page deletes it at once.
 	let replyDelete = $state<{ message: RenderedMessage; body: string } | null>(null);
 	let deletedReplies = $state<Record<string, 'waiting' | 'gone'>>({});
@@ -1292,7 +1292,7 @@
 			},
 			10_000,
 		);
-		toasts.show({ kind: 'info', icon: Trash2, title: m.reply_deleted(), detail: m.reply_deleted_detail(), duration: 10_000, action: { label: m.action_undo(), onclick: () => undoDeleteReply(id) } });
+		if (!phone) toasts.show({ kind: 'info', icon: Trash2, title: m.reply_deleted(), detail: m.reply_deleted_detail(), duration: 10_000, action: { label: m.action_undo(), onclick: () => undoDeleteReply(id) } });
 	}
 	function undoDeleteReply(id: string) {
 		if (!later.undo(`reply:${id}`)) return;
