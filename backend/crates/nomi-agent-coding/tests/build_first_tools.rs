@@ -450,6 +450,7 @@ async fn iris_looks_again_at_what_koda_made_of_a_first_version_and_then_lets_it_
     assert!(build.says_ready(turn, &later).await.unwrap_err().contains("grafik kosong"));
     let shown = format!("{:?}", later.received_requests.lock().unwrap()[0].messages);
     assert!(shown.contains("You looked before and said") && shown.contains("harga tidak terbaca"), "{shown}");
+    assert!(shown.find("first_glance") < shown.find("You looked before"), "she looks with fresh eyes first: {shown}");
 
     let posted = build.says_ready(turn, &later).await.unwrap();
     assert!(problems_of(&posted).is_empty());

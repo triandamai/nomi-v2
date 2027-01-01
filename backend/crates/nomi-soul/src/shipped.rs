@@ -73,6 +73,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("agents/planning-design-discovery", &[
         "608029134763ce2635b6f1d0aa12bf683a3d113fa5fa797198d3a75787511473",
+        "0658d992ce180e0338f10cd3be039cf559fc94b796e11f2c58b1e744aea86a89",
     ]),
     ("agents/reminders", &[
         "40038b8927423e234ed6b0fc463c03b88382a8e9b6b97298f0ca4e4c3d8cd5c8",
@@ -127,6 +128,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "f6632312b5942cecac39db1cc1ddfdee211795e6ea969246076c2d39ef3a7b89",
         "657ff4d8771aad4ad841e2859d1d7493d6f556592b8a2970c8401f5ef2990324",
         "c2252aac516f1e965de55d47e20706e544ad85caf66033fdb8cb4003a98c036e",
+        "12bec31c1b04919e0904b14df01f1b799382cd7a33259770a553b7d868f59e31",
     ]),
     ("core/finish-the-task", &[
         "16613547b4e10f9333e10e6b900b381886a13d6fa7902f523f394a780cc4a12f",
@@ -151,6 +153,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
     ]),
     ("core/memory-extraction", &[
         "2fbe61b362d05e907b07b9c304929f0c42b3e1c28c43d9e48616dbf9a1acb6bb",
+        "516e51dc306756cb0fb0b4126cf8a36c78f452f36afff6a658e02eb77cd8dadd",
     ]),
     ("core/memory-profile", &[
         "43c4bc58cea04f534b606c4a5ef8393b0e5359ec000f9fdea006d58f130b93a4",

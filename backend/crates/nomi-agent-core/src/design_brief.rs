@@ -48,6 +48,11 @@ pub const SECTIONS: [SectionDef; 9] = [
 ];
 
 const OPEN_KEY: &str = "open";
+const DEVICE_AND_FORMAT_KEY: &str = "device_and_format";
+const TEN_SECOND_GOAL_KEY: &str = "ten_second_goal";
+const STYLE_DIAL_KEY: &str = "style_dial";
+const HANDOFF_KEY: &str = "handoff";
+const META_KEYS: [&str; 5] = [OPEN_KEY, DEVICE_AND_FORMAT_KEY, TEN_SECOND_GOAL_KEY, STYLE_DIAL_KEY, HANDOFF_KEY];
 
 /// Where an entry came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,6 +103,14 @@ pub struct DesignBrief {
     /// What is still unspecified and doesn't block the design.
     #[serde(default)]
     pub open: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_and_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ten_second_goal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style_dial: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<String>,
 }
 
 /// "a", "a and b", "a, b and c".
@@ -140,7 +153,7 @@ impl DesignBrief {
     /// each a list of `{value, source, note?}`, plus `open`. The error says what to fix.
     pub fn parse(input: &Value) -> Result<Self, String> {
         let object = input.as_object().ok_or("the brief must be an object of sections")?;
-        if let Some(unknown) = object.keys().find(|k| *k != OPEN_KEY && !SECTIONS.iter().any(|s| s.key == k.as_str())) {
+        if let Some(unknown) = object.keys().find(|k| !META_KEYS.contains(&k.as_str()) && !SECTIONS.iter().any(|s| s.key == k.as_str())) {
             let keys: Vec<&str> = SECTIONS.iter().map(|s| s.key).collect();
             return Err(format!("unknown section \"{unknown}\": the sections are {}", listed(&keys)));
         }
@@ -167,11 +180,31 @@ impl DesignBrief {
                 .map(|q| q.chars().take(MAX_ENTRY_CHARS).collect())
                 .collect(),
         };
+        let optional_field = |key: &str| -> Result<Option<String>, String> {
+            match object.get(key) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(raw)) => {
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() {
+                        return Ok(None);
+                    }
+                    if trimmed.chars().count() > MAX_ENTRY_CHARS {
+                        return Err(format!("{key} is longer than {MAX_ENTRY_CHARS} characters"));
+                    }
+                    Ok(Some(trimmed.to_string()))
+                }
+                Some(_) => Err(format!("{key} must be a string")),
+            }
+        };
+        let device_and_format = optional_field(DEVICE_AND_FORMAT_KEY)?;
+        let ten_second_goal = optional_field(TEN_SECOND_GOAL_KEY)?;
+        let style_dial = optional_field(STYLE_DIAL_KEY)?;
+        let handoff = optional_field(HANDOFF_KEY)?;
         let missing: Vec<&str> = SECTIONS.iter().filter(|s| s.critical && !sections.contains_key(s.key)).map(|s| s.key).collect();
         if !missing.is_empty() {
             return Err(format!("the brief needs {}: ask the person or note what you assume", listed(&missing)));
         }
-        Ok(Self { sections, open })
+        Ok(Self { sections, open, device_and_format, ten_second_goal, style_dial, handoff })
     }
 
     /// A section's entries (none when it is unspecified).
@@ -205,6 +238,18 @@ impl DesignBrief {
                 };
                 text.push_str(&format!("- {} ({origin})\n", entry.value));
             }
+        }
+        if let Some(df) = &self.device_and_format {
+            text.push_str(&format!("\n## Device and format\n{df}\n"));
+        }
+        if let Some(goal) = &self.ten_second_goal {
+            text.push_str(&format!("\n## 10-second goal\n{goal}\n"));
+        }
+        if let Some(dial) = &self.style_dial {
+            text.push_str(&format!("\n## Style dial\n{dial}\n"));
+        }
+        if let Some(handoff) = &self.handoff {
+            text.push_str(&format!("\n## Handoff\n{handoff}\n"));
         }
         if !self.open.is_empty() {
             text.push_str("\n## Still open\n");
@@ -240,6 +285,22 @@ pub fn brief_input_schema() -> Value {
     properties.insert(
         OPEN_KEY.to_string(),
         json!({"type": "array", "maxItems": MAX_OPEN_QUESTIONS, "items": {"type": "string"}, "description": "What is still unspecified and doesn't block the design"}),
+    );
+    properties.insert(
+        DEVICE_AND_FORMAT_KEY.to_string(),
+        json!({"type": "string", "description": "Primary device, app vs website vs TV signage, and usage posture (one thumb, keyboard, or across a room)"}),
+    );
+    properties.insert(
+        TEN_SECOND_GOAL_KEY.to_string(),
+        json!({"type": "string", "description": "How the person feels before/after and what they must know or do within 10 seconds of opening"}),
+    );
+    properties.insert(
+        STYLE_DIAL_KEY.to_string(),
+        json!({"type": "string", "description": "Target point on Functional -> Balanced -> Expressive plus what makes this audience roll their eyes"}),
+    );
+    properties.insert(
+        HANDOFF_KEY.to_string(),
+        json!({"type": "string", "description": "One-paragraph solution-free brief (no colors or layouts) any designer or fresh reviewer can work from cold"}),
     );
     let required: Vec<&str> = SECTIONS.iter().filter(|s| s.critical).map(|s| s.key).collect();
     json!({"type": "object", "properties": properties, "required": required})
@@ -402,5 +463,21 @@ mod tests {
         assert_eq!(schema["properties"]["open"]["type"], "array");
         assert_eq!(schema["required"], json!(["company", "audience", "objectives"]));
         assert_eq!(schema["properties"]["company"]["items"]["properties"]["source"]["enum"], json!(["confirmed", "research", "recommended", "assumed"]));
+    }
+
+    #[test]
+    fn founding_designer_fields_parse_render_and_stay_optional_for_legacy_briefs() {
+        let mut input = minimal();
+        input["device_and_format"] = json!("Phone web app used one-handed at the counter");
+        input["ten_second_goal"] = json!("See today's free chairs and book a walk-in in under 10 seconds");
+        input["style_dial"] = json!("Balanced craft; audience rolls eyes at neon gradients");
+        input["handoff"] = json!("Walk-in barbershop owners need a calm live 4-chair board they can read at a glance.");
+        let brief = DesignBrief::parse(&input).unwrap();
+        assert_eq!(brief.device_and_format.as_deref(), Some("Phone web app used one-handed at the counter"));
+        assert_eq!(brief.ten_second_goal.as_deref(), Some("See today's free chairs and book a walk-in in under 10 seconds"));
+        assert_eq!(brief.style_dial.as_deref(), Some("Balanced craft; audience rolls eyes at neon gradients"));
+        assert_eq!(brief.handoff.as_deref(), Some("Walk-in barbershop owners need a calm live 4-chair board they can read at a glance."));
+        let md = brief.to_markdown(1);
+        assert!(md.contains("## Device and format") && md.contains("## 10-second goal") && md.contains("## Style dial") && md.contains("## Handoff"), "{md}");
     }
 }

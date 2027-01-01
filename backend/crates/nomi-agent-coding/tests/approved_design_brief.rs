@@ -1,5 +1,6 @@
-//! The `design` setting is read through the process-wide settings cache and pool, so this test has
-//! a process of its own: a neighbour reading settings would borrow this test's connections.
+//! The `design` setting is read through the process-wide settings cache and pool, so these tests
+//! have a process of their own: a neighbour reading settings would borrow their connections. They
+//! take turns in it, because each switches `design` for the whole process.
 
 mod brief_support;
 
@@ -7,6 +8,8 @@ use brief_support::{agent, plan, said, seed, Seeded, BAKERY_PLAN};
 use nomi_agent_core::SubAgent;
 use sqlx::PgPool;
 use uuid::Uuid;
+
+static DESIGN_SETTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn design(pool: &PgPool, on: bool) {
     let key: String = nomi_test_support::TEST_SETTINGS_KEY.iter().map(|b| format!("{b:02x}")).collect();
@@ -51,6 +54,7 @@ async fn handed_over(pool: &PgPool, seeded: &Seeded) {
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_pictures_of_an_approved_design_come_along_into_the_app(pool: PgPool) {
+    let _my_turn = DESIGN_SETTING.lock().await;
     use nomi_agent_core::{design_artifact, design_images};
     let kept_in = std::env::temp_dir().join(format!("nomi-design-pictures-{}", Uuid::new_v4()));
     std::env::set_var("ATTACHMENTS_DIR", &kept_in);
@@ -86,6 +90,7 @@ async fn the_pictures_of_an_approved_design_come_along_into_the_app(pool: PgPool
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_approved_design_is_in_the_brief_where_design_is_rolled_out(pool: PgPool) {
+    let _my_turn = DESIGN_SETTING.lock().await;
     let seeded = seed(&pool).await;
     plan(&pool, &seeded, seeded.rena, "Bakery site", 1, BAKERY_PLAN).await;
     let messages = vec![said(&format!("Project {}: build the approved design", seeded.project_id))];

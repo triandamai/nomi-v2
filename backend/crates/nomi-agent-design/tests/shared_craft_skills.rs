@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use nomi_agent_core::design_directions::{Colour, Direction, Typography};
 use nomi_agent_core::design_system::{self, SAVE_DESIGN_SYSTEM_TOOL_NAME};
+use nomi_agent_core::session_feedback::{self, SAVE_DESIGN_FEEDBACK_TOOL_NAME};
 use nomi_agent_core::mcp_ops::{McpListing, McpOps};
 use nomi_agent_core::{SubAgent, ToolContext};
 use nomi_agent_design::directions_engine::{drawing_briefs, DirectionsJob, ScreenType};
@@ -109,8 +110,10 @@ async fn sora_shares_design_system_and_runs_blind_design_critic(pool: PgPool) {
     let mut conn = pool.acquire().await.unwrap();
     let dynamic_tools = sora.chat_tools(&mut conn, session_id, user_id, &[]).await;
     assert!(dynamic_tools.iter().any(|t| t.name == SAVE_DESIGN_SYSTEM_TOOL_NAME));
+    assert!(dynamic_tools.iter().any(|t| t.name == SAVE_DESIGN_FEEDBACK_TOOL_NAME));
     assert!(dynamic_tools.iter().any(|t| t.name == REVIEW_DESIGN));
     assert!(!sora.tool_needs_approval(SAVE_DESIGN_SYSTEM_TOOL_NAME));
+    assert!(!sora.tool_needs_approval(SAVE_DESIGN_FEEDBACK_TOOL_NAME));
     assert!(!sora.tool_needs_approval(REVIEW_DESIGN));
 
     let ds_outcome = sora
@@ -132,9 +135,35 @@ async fn sora_shares_design_system_and_runs_blind_design_critic(pool: PgPool) {
     let loaded = design_system::load(&mut *conn, session_id).await.unwrap().unwrap();
     assert_eq!(loaded.fonts, vec!["Sora", "Inter"]);
 
+    let fb_outcome = sora
+        .execute_tool(
+            &mut conn,
+            session_id,
+            seat,
+            user_id,
+            SAVE_DESIGN_FEEDBACK_TOOL_NAME,
+            json!({
+                "locked": ["Warm paper palette #FAF7F2"],
+                "entries": [{
+                    "quote": "font-nya terlalu kaku",
+                    "diagnosis": "geometric sans feels cold for artisan coffee",
+                    "scope": "surgical",
+                    "fix": "pair Newsreader serif headings with quiet sans body",
+                    "status": "resolved"
+                }]
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(fb_outcome.display_text.contains("DESIGN-FEEDBACK.md"));
+    let loaded_fb = session_feedback::load(&mut *conn, session_id).await.unwrap().unwrap();
+    assert_eq!(loaded_fb.locked, vec!["Warm paper palette #FAF7F2"]);
+
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains("## Code-Design Pipeline"), "{context}");
     assert!(context.contains("## DESIGN-SYSTEM.md (locked for this session)"), "{context}");
+    assert!(context.contains("## DESIGN-FEEDBACK.md (user critique for this session)"), "{context}");
+    assert!(context.contains("# Post-Design Feedback Mental Model"), "{context}");
 
     let pen = json!({
         "version": "1.0",
@@ -178,6 +207,10 @@ async fn sora_shares_design_system_and_runs_blind_design_critic(pool: PgPool) {
 
     let req = &critic_llm.received_requests.lock().unwrap()[0];
     assert!(req.tools.is_empty(), "Sora design critic must be strictly read-only");
+    let LlmBlock::Text { text: critic_prompt } = &req.messages[0].content[0] else {
+        panic!("expected critic prompt text");
+    };
+    assert!(critic_prompt.contains("DESIGN-FEEDBACK.md") && critic_prompt.contains("Warm paper palette #FAF7F2"), "{critic_prompt}");
     assert_eq!(req.messages[0].content.len(), 3, "prompt text + 1440 desktop + 390 mobile screenshots");
 
     let rows: Vec<(i32, String)> = sqlx::query_as("SELECT round, verdict FROM design_critic_reviews WHERE session_id = $1 AND agent_type = 'design' ORDER BY round")

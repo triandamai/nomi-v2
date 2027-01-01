@@ -56,6 +56,7 @@ pub const LIST_CONNECTED_TOOLS: &str = "list_connected_tools";
 pub const USE_CONNECTED_TOOL: &str = "use_connected_tool";
 pub const SAVE_TASTE_ANALYSIS: &str = nomi_agent_core::taste_analysis::SAVE_TASTE_ANALYSIS_TOOL_NAME;
 pub const SAVE_DESIGN_SYSTEM: &str = nomi_agent_core::design_system::SAVE_DESIGN_SYSTEM_TOOL_NAME;
+pub const SAVE_DESIGN_FEEDBACK: &str = nomi_agent_core::session_feedback::SAVE_DESIGN_FEEDBACK_TOOL_NAME;
 pub const REVIEW_DESIGN: &str = "review_design";
 /// The tools' group in listings.
 const GROUP: &str = "design";
@@ -957,6 +958,11 @@ pub async fn execute_review_design(
         .ok()
         .flatten()
         .map(|t| nomi_agent_core::taste_analysis::format_for_prompt(&t));
+    let design_feedback = nomi_agent_core::session_feedback::load(&mut **conn, session_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|fb| nomi_agent_core::session_feedback::format_for_prompt(&fb));
 
     let verdict = match ctx.provider {
         Some(provider) => {
@@ -971,6 +977,7 @@ pub async fn execute_review_design(
                     page_count: 1,
                     taste_analysis: taste_analysis.as_deref(),
                     design_system: design_system.as_deref(),
+                    design_feedback: design_feedback.as_deref(),
                     screenshots,
                     missing_checks,
                     previous_round: None,
@@ -990,6 +997,8 @@ pub async fn execute_review_design(
                     verdict: nomi_agent_core::design_critic::Verdict::Ready,
                     round,
                     viewports_checked: checked,
+                    first_glance: None,
+                    remove_one: None,
                     biggest_problem: None,
                     top_fixes: Vec::new(),
                     whats_working: Vec::new(),
