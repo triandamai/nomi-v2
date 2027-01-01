@@ -59,6 +59,7 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { getThemeContext, setThemeContext } from '$lib/themeContext';
 	import { toasts } from '$lib/toasts';
+	import { toastPlace } from '$lib/chat/toastPlace.svelte';
 	import { leavesByFullLoad } from '$lib/projects/isolation';
 	import { fromChat } from '$lib/projects/fromChat';
 	import { terminalLines } from '$lib/projects/terminal';
@@ -115,7 +116,6 @@
 		type TurnPublishRequest,
 		type TurnQueueAsk,
 	} from './components/TurnQueueTray.svelte';
-	import type { RunningPublishInfo } from './panels/DeploymentsPanel.svelte';
 	import type FilesMediaPanel from './panels/FilesMediaPanel.svelte';
 	import type SkillsPanel from './panels/SkillsPanel.svelte';
 	import LazyPanel from './panels/LazyPanel.svelte';
@@ -127,6 +127,7 @@
 	import { sanitizeUiError } from './panels/plainError';
 	import {
 		failedPublish,
+		runningPublish as publishGoingOn,
 		phoneTree,
 		publishPill,
 		settledLive,
@@ -664,18 +665,8 @@
 		ws.deploy?.publishes.find((one) => one.id === wentLive && one.is_live) ?? null,
 	);
 	const failure = $derived(ws.deploy ? failedPublish(ws.deploy, ws.time.timeZone) : null);
-	const runningPublish = $derived<RunningPublishInfo | null>(
-		(() => {
-			const row = ws.deploy?.publishes.find(
-				(one) => one.environment === 'production' && one.status === 'running',
-			);
-			if (!row) return null;
-			return {
-				id: row.id,
-				version: row.version,
-				elapsed: ws.button.state === 'publishing' ? ws.button.elapsed : '',
-			};
-		})(),
+	const runningPublish = $derived(
+		publishGoingOn(ws.deploy, ws.nextNumber, ws.button.state === 'publishing' ? ws.button.elapsed : ''),
 	);
 
 	const workspaceRole = $derived<'admin' | 'member' | 'viewer' | null>(
@@ -1007,6 +998,7 @@
 			title: item.title,
 			detail: item.detail,
 			tone: item.kind === 'error' ? 'danger' : item.kind === 'info' ? 'info' : 'ok',
+			action: item.action,
 		})),
 	);
 
@@ -1454,7 +1446,9 @@
 	data-mobile-pane={phone.current ? (mobileTab === 'chat' ? 'chat' : 'stage') : undefined}
 >
 	{#if phone.current}
-		<Toast items={mobileToastEntries} />
+		<div class="contents" style:--nv-toast-bottom={toastPlace.bottom === null ? undefined : `${toastPlace.bottom}px`}>
+			<Toast items={mobileToastEntries} dismissLabel={m.toast_dismiss()} onDismiss={(id) => toasts.dismiss(Number(id))} />
+		</div>
 
 		{#if ws.followed}
 			<div class="ws-m-follow">

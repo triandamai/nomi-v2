@@ -15,6 +15,8 @@ As a builder, I want chat on one side and a live preview on the other while Koda
 ## Acceptance
 - Unified v4 layout on `$lib/ui/shells/AppShell.svelte`: `54px` primary spine + `256px` workspace sidebar + resizable Chat Pane (`270–620px` via keyboard-operable `role="separator"`) + unified inline Workspace Stage (no legacy `40px` tool rail and no floating scrim drawers).
 - Each prompt produces a new version (`vN`) with a short summary in `MilestoneCard` and a confirmation `Toast`.
+- A failed turn or a refused model switch says so in a short `Toast` with the next step and a dismiss button. It leaves on its own after 10 seconds, and on a phone it sits just above the composer.
+- `Deployments` lists every publish from the moment it starts, also while the app's own database and backend are still being set up. One that stops there stays in the list as failed, with the reason in plain words and the details in its log.
 - The live preview runs the real app inside `PreviewStage` with desktop/phone frame switching and collapsed-by-default `BuildConsole`.
 - The preview's address bar shows the page on screen and can be edited: type a path and press Enter to open it, Escape to leave it as it was. It follows the app as it moves, but never over what is being typed.
 - Code in chat and in the Code view is coloured in the browser as it comes on screen; the words are readable before the colours arrive.

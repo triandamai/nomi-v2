@@ -13,6 +13,8 @@
 	import { clock as appClock } from '$lib/clock';
 	import { callJson } from '$lib/chat/client';
 	import { modelSwitchProblem } from '$lib/chat/modelSwitch';
+	import { failureKind, failureOf, type Failure } from '$lib/chat/failure';
+	import { keepToastsAbove } from '$lib/chat/toastPlace.svelte';
 	import { clock, elapsedLabel } from '$lib/chat/dates';
 	import { connectChat, type ChatEvent } from '$lib/chat/events';
 	import { chatFileName, chatMarkdown } from '$lib/chat/exportChat';
@@ -603,10 +605,7 @@
 			case 'TurnFailed':
 				retryWait = null;
 				imageSince = null;
-				toasts.show({
-					kind: 'error',
-					title: event.error || m.action_failed(),
-				});
+				sayItFailed(event.error);
 				break;
 			case 'TurnCompleted':
 				imageSince = null;
@@ -977,7 +976,13 @@
 	async function useModel(key: string): Promise<boolean> {
 		const result = await callJson(`${api}/model`, { method: 'PUT', body: { key } });
 		if (!result.ok) {
-			toasts.show({ kind: 'error', title: m.model_failed(), detail: modelSwitchProblem(result) });
+			const refused = result.status === 402 || result.status === 404;
+			toasts.show({
+				kind: 'error',
+				title: m.model_failed(),
+				detail: modelSwitchProblem(result),
+				action: refused ? { label: m.action_choose_model(), onclick: chooseModel } : { label: m.action_retry(), onclick: () => void useModel(key) },
+			});
 			return false;
 		}
 		modelKey = key;
@@ -1020,6 +1025,34 @@
 			new_chat: { label: m.action_new_chat(), icon: FilePlus2, href: '/chat/new' },
 		};
 		return { title: view.title, actions: view.actions.map((action) => ACTIONS[action]) };
+	}
+
+	const chooseModel = () => (phone ? void (sheet = { kind: 'model' }) : openModelPicker());
+
+	function wayOut(message: RenderedMessage, failure: Failure) {
+		if (phone) return phoneFailure(message, failure).primary;
+		const { actions } = failureActions(message, failure);
+		return failure.kind === 'no_credits' ? actions.at(-1) : actions[0];
+	}
+
+	function sayItFailed(error: string) {
+		const failure: Failure = { kind: failureKind(error), text: error, retry: true };
+		const label = wayOut({ id: '' } as RenderedMessage, failure)?.label;
+		toasts.show({
+			kind: 'error',
+			title: failureView(failure.kind, { retry: true, canUseCredits }).title,
+			detail: failure.kind === 'other' ? error || undefined : undefined,
+			action: label ? { label, onclick: takeTheWayOut } : undefined,
+		});
+	}
+
+	function takeTheWayOut() {
+		const message = messages.findLast((one) => failureOf(one));
+		const failure = message && failureOf(message);
+		const way = message && failure && wayOut(message, failure);
+		if (!way) return void jumpToLatest(true);
+		if (way.href) return void goto(way.href);
+		way.onclick?.();
 	}
 
 	const peopleHelp = $derived(
@@ -2884,7 +2917,7 @@
 		</div>
 	</div>
 
-	<div use:forwardScrollTo={() => scroller} data-chat-dock class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
+	<div use:forwardScrollTo={() => scroller} {@attach keepToastsAbove} data-chat-dock class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
 		<div class="cv-jump" data-phone={phone ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
 			{#if phone}
 				<button
