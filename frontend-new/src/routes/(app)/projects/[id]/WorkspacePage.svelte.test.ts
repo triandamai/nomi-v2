@@ -678,6 +678,31 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('button', { name: 'Follow Sari Wulandari' })).toBeVisible();
 	});
 
+	it.each([390, 320])('says a turn failed in a short toast above the composer on a %ipx phone, with a way out', async (width) => {
+		await page.viewport(width, 844);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true, theme: 'light' }) } });
+		await expect.element(page.getByRole('radio', { name: 'Chat' })).toBeVisible();
+
+		chatFeeds.at(-1)!.event({
+			kind: 'TurnFailed',
+			turn_job_id: 't1',
+			error: "I couldn't reply because your AI provider account is out of credits for this request. Add credits or raise the API key's limit with your provider, then send your message again.",
+		});
+
+		const stack = container.querySelector('.nv-toast-stack')!;
+		await expect.element(page.getByText('Out of credits', { exact: true })).toBeVisible();
+		expect(stack.textContent).not.toContain('raise the API key');
+		const dock = container.querySelector('[data-chat-dock]')!;
+		await expect.poll(() => Math.round(dock.getBoundingClientRect().top - stack.getBoundingClientRect().bottom)).toBe(8);
+		expect(stack.getBoundingClientRect().height).toBeLessThanOrEqual(80);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+		await expect.element(page.getByRole('button', { name: 'Choose a model' })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Dismiss' }).click();
+		await expect.element(page.getByText('Out of credits', { exact: true })).not.toBeInTheDocument();
+	});
+
 	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
 		await page.viewport(390, 844);
 		setupFetch();

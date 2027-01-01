@@ -61,6 +61,19 @@ export function publishPill(button: PublishState, role: string | null, asked: bo
 	return { kind: 'none' };
 }
 
+export type RunningPublish = { id: string | null; version: number; elapsed: string };
+
+/**
+ * The production publish going on. While the app's backend is made or its data updated first, the
+ * publish has no row, so no id to stop it by, and it's the next version.
+ */
+export function runningPublish(overview: DeployOverview | null, next: number, elapsed: string): RunningPublish | null {
+	const row = overview?.publishes.find((one) => one.environment === 'production' && one.status === 'running');
+	if (row) return { id: row.id, version: row.version, elapsed };
+	const setup = overview?.backend_setup;
+	return setup && setup.state !== 'failed' ? { id: null, version: next, elapsed } : null;
+}
+
 export type FailedPublish = { number: number; step: string; message: string; tail: string[]; elapsed: string | null; live: number | null };
 
 // How long the publish ran, as the pen writes it ("00:41", ALFZb); null without a finish time, so

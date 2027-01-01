@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use nomi_relay_client::{Relay, RelayConfig, RelayError};
 use nomi_settings::config;
+use chrono::{DateTime, Utc};
 use nomi_shipyard::manifest::{self, Images, BACKEND_SUFFIX, DEFAULT_POSTGREST_IMAGE, DEFAULT_RELAY_VERSION, secret_name, SECRET_CONTROL_KEY, SECRET_ENCRYPTION_KEY, SECRET_FUNCTIONS_SECRET, SECRET_PGRST_PASSWORD};
 use nomi_shipyard::{Shipyard, ShipyardConfig};
 use nomi_storage::ProjectStore;
@@ -23,6 +24,7 @@ use uuid::Uuid;
 use crate::project_relays::{self, CREATING, FAILED, READY, SLEEPING, WAKING};
 
 use crate::project_ops::ShipyardAccess;
+use crate::publish_start::{keep_stopped, Stopped};
 use nomi_agent_core::relay_ops::RelayPackages;
 use crate::relay_ops::{SECRET_ANON_KEY, SECRET_SERVICE_KEY, SECRET_URL};
 
@@ -1601,14 +1603,22 @@ pub(crate) async fn prepare_for_publish(
     let (agent, data_tables) = (agent.map(str::to_string), data_tables.to_vec());
     tokio::spawn(async move {
         let deps = Deps { pool: handle.pool(), http: handle.http_client(), shipyard: &handle.config, settings_key: &settings_key };
+        let since: DateTime<Utc> = sqlx::query_scalar("SELECT now()").fetch_one(deps.pool).await.unwrap_or_else(|_| Utc::now());
         run(&deps, project_id, PRODUCTION, has_functions).await;
-        let ready = matches!(project_relays::stack(deps.pool, project_id, PRODUCTION).await, Ok(Some(stack)) if stack.state == READY);
-        if !ready {
-            return; // `run` already said why.
+        let stack = project_relays::stack(deps.pool, project_id, PRODUCTION).await.ok().flatten();
+        let stopped = |step, why, log| Stopped { project_id, environment: PRODUCTION, user_id, agent: agent.as_deref(), since, step, why, log };
+        if !stack.as_ref().is_some_and(|stack| stack.state == READY) {
+            // `run` already told the admins why.
+            let (step, log) = stack.map(|stack| (stack.step, stack.error)).unwrap_or_default();
+            let why = crate::shipyard::project_locale(deps.pool, project_id).await.t("deploy.backend_not_made");
+            let log = format!("{}: {}", step.as_deref().unwrap_or(STEP_SETUP), log.as_deref().unwrap_or_default());
+            keep_stopped(deps.pool, stopped("backend", &why, &log)).await;
+            return;
         }
         if let Err((_, message)) = crate::routes::deploy::start_publish(&handle, project_id, user_id, PRODUCTION, agent.as_deref(), &data_tables).await {
             tracing::warn!(%project_id, %message, "the publish after the backend was set up didn't start");
             crate::shipyard::notify_admins(deps.pool, project_id, "backend_failed", &message).await;
+            keep_stopped(deps.pool, stopped("preparing", &message, "")).await;
         }
     });
     Ok(Some(PREPARING.to_string()))

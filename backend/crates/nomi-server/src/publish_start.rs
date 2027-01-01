@@ -16,7 +16,7 @@ use crate::app::AppState;
 use crate::fly_deploy::{deploy_failure, record_failure};
 pub use crate::routes::deploy::Started;
 use crate::routes::deploy::{begin_publish, internal, ApiError};
-use crate::shipyard::announce_publish_outcome;
+use crate::shipyard::{announce_publish_outcome, PublishFailure};
 
 /// How long a person waits for the publish to start; well under the 100 seconds Cloudflare allows.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(20);
@@ -156,6 +156,45 @@ async fn record(pool: &PgPool, project_id: Uuid, environment: &str, user_id: Opt
         Err(e) => return tracing::error!(error = %e, %project_id, %why, "couldn't record a publish that failed"),
     };
     record_failure(pool, id, project_id, environment, why, &deploy_failure(id, step, why)).await;
+}
+
+/// A publish that ended before the host got it, for the list of deployments: what to tell the
+/// person, and what really happened as its log. Nothing when it got a row of its own since `since`.
+/// Telling the admins is the caller's.
+pub(crate) async fn keep_stopped(pool: &PgPool, stopped: Stopped<'_>) {
+    let Stopped { project_id, environment, user_id, agent, since, step, why, log } = stopped;
+    let id = Uuid::new_v4();
+    let failure = PublishFailure { tail: log.lines().map(str::to_string).collect(), ..deploy_failure(id, step, why) };
+    let kept = sqlx::query(
+        "INSERT INTO project_publishes (id, project_id, environment, manifest, files_version, version, created_by, started_by_agent, deploy_provider, status, error, failure, finished_at) \
+         SELECT $1, id, $3, '{}', files_version, version, $4, $5, deploy_provider, 'failed', $6, $7, now() FROM projects \
+         WHERE id = $2 AND NOT EXISTS (SELECT 1 FROM project_publishes WHERE project_id = $2 AND environment = $3 AND created_at >= $8)",
+    )
+    .bind(id)
+    .bind(project_id)
+    .bind(environment)
+    .bind(user_id)
+    .bind(agent)
+    .bind(why)
+    .bind(serde_json::to_value(&failure).unwrap_or_default())
+    .bind(since)
+    .execute(pool)
+    .await;
+    match kept {
+        Ok(_) => crate::project_events::changed(project_id, "publish.failed"),
+        Err(e) => tracing::error!(error = %e, %project_id, %log, "couldn't record a publish that was stopped"),
+    }
+}
+
+pub(crate) struct Stopped<'a> {
+    pub project_id: Uuid,
+    pub environment: &'a str,
+    pub user_id: Uuid,
+    pub agent: Option<&'a str>,
+    pub since: DateTime<Utc>,
+    pub step: &'a str,
+    pub why: &'a str,
+    pub log: &'a str,
 }
 
 async fn new_row(pool: &PgPool, project_id: Uuid, environment: &str, user_id: Option<Uuid>) -> Result<Uuid, sqlx::Error> {

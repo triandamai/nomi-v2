@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Cookies } from '@sveltejs/kit';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
@@ -194,5 +194,59 @@ describe('authenticate', () => {
 		await authenticate({ fetch: api.fetch, cookies, locals });
 		expect(locals.accessToken).toBeUndefined();
 		expect(api.calls).toEqual([]);
+	});
+});
+
+describe('apiFetch for a file', () => {
+	const event = (answer: (signal: AbortSignal | undefined) => Promise<Response>) => ({
+		fetch: ((_: unknown, init?: RequestInit) => answer(init?.signal ?? undefined)) as unknown as typeof fetch,
+		cookies: cookieJar({ access_token: 'a1' }).cookies,
+		locals: { accessToken: 'a1' },
+	});
+	const whenStopped = (signal: AbortSignal | undefined) => new Promise<Response>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+
+	beforeEach(() => {
+		vi.useFakeTimers();
+		vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+			const stop = new AbortController();
+			setTimeout(() => stop.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), ms);
+			return stop.signal;
+		});
+	});
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
+
+	it('waits for a slow file past the limit a page read has, and never cuts off its download', async () => {
+		let sent: AbortSignal | undefined;
+		const asked = apiFetch(
+			event(async (signal) => {
+				sent = signal;
+				await new Promise((resolve) => setTimeout(resolve, 20_000));
+				return new Response('video', { headers: { 'content-type': 'video/mp4' } });
+			}),
+			'/api/attachments/f1/content',
+			undefined,
+			{ file: true },
+		);
+		await vi.advanceTimersByTimeAsync(20_000);
+		const response = await asked;
+		await vi.advanceTimersByTimeAsync(600_000);
+		expect(sent?.aborted).toBe(false);
+		expect(await response.text()).toBe('video');
+	});
+
+	it('answers that the file took too long, with the reason in the log, when it never starts', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const asked = apiFetch(event(whenStopped), '/api/attachments/f1/content', undefined, { file: true });
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect((await asked).status).toBe(504);
+		expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/api/attachments/f1/content'));
+		log.mockRestore();
+	});
+
+	it('still reports any other failure as it was', async () => {
+		await expect(apiFetch(event(async () => Promise.reject(new TypeError('fetch failed'))), '/api/attachments/f1/content', undefined, { file: true })).rejects.toThrow('fetch failed');
 	});
 });

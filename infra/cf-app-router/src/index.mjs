@@ -1,5 +1,8 @@
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
+const SHARE_RE = /^dev-[0-9a-f]{32}(-staging)?$/;
+const ROUTER_HEADER = 'x-nomi-router';
+
 export function normalizeHost(rawHost) {
 	const withoutPort = String(rawHost ?? '')
 		.trim()
@@ -90,6 +93,27 @@ async function resolveRoute(hostname, baseDomain, kv) {
 	return null;
 }
 
+async function openSharedLink(request, env, { hostname, staging, url }) {
+	const api = staging ? env.NOMI_STAGING_API_ORIGIN : env.NOMI_API_ORIGIN;
+	const known = env.APP_ROUTES
+		? await env.APP_ROUTES.get(staging ? 'previews-staging' : 'previews', KV_READ_OPTIONS).catch(() => null)
+		: null;
+	const target = api && originUrl(api, url);
+	if (!target || !known?.key) {
+		return statusPage(404, 'Preview not found', 'Ask the person who sent this link for a new one.');
+	}
+	const headers = new Headers(request.headers);
+	headers.set('x-forwarded-host', hostname);
+	headers.set('x-forwarded-proto', 'https');
+	headers.set('x-forwarded-for', request.headers.get('cf-connecting-ip') ?? '');
+	headers.set(ROUTER_HEADER, known.key);
+	try {
+		return await fetch(new Request(target, new Request(request, { headers, redirect: 'manual' })));
+	} catch {
+		return statusPage(502, 'Preview unavailable', 'It could not be reached right now. Try again in a moment.');
+	}
+}
+
 export default {
 	async fetch(request, env) {
 		const url = new URL(request.url);
@@ -105,6 +129,11 @@ export default {
 		const resolved = await resolveRoute(hostname, baseDomain, env.APP_ROUTES);
 		if (!resolved) {
 			return statusPage(404, 'App not found', 'Nothing is published at this address yet.');
+		}
+
+		const shared = hostname.endsWith(`.${baseDomain}`) ? SHARE_RE.exec(resolved.slug) : null;
+		if (shared) {
+			return openSharedLink(request, env, { hostname, staging: Boolean(shared[1]), url });
 		}
 
 		if (resolved.domainOffline) {
@@ -125,6 +154,7 @@ export default {
 		}
 
 		const headers = new Headers(request.headers);
+		headers.delete(ROUTER_HEADER);
 		headers.set('x-forwarded-host', hostname);
 		headers.set('x-forwarded-proto', url.protocol.replace(':', '') || 'https');
 
@@ -138,6 +168,10 @@ export default {
 			} catch {
 				return statusPage(502, 'App failed to respond', 'The app could not be reached right now.');
 			}
+		}
+
+		if (!env.DISPATCHER) {
+			return fetch(new Request(request, { headers, redirect: 'manual' }));
 		}
 
 		let worker;

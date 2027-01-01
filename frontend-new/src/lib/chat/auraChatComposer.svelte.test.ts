@@ -101,4 +101,21 @@ describe('Build or Plan in the box', () => {
 		const row = buttons.filter((one) => Math.abs(one.top + one.height / 2 - (buttons.at(-1)!.top + buttons.at(-1)!.height / 2)) < 12);
 		row.slice(1).forEach((one, index) => expect(one.left).toBeGreaterThanOrEqual(row[index].right - 1));
 	});
+
+	it('keeps naming the model in use until the switch goes through', async () => {
+		await page.viewport(1280, 800);
+		const onmodel = vi.fn();
+		const models = (chosen: string) => [
+			{ group: 'Nomi credits', models: ['Flash', 'Sonnet'].map((label) => ({ key: `admin:${label}`, label, source: 'Nomi credits', chosen: label === chosen })) },
+		];
+		const { rerender } = await render(AuraChatComposer, { layout: 'stacked', model: 'Flash', models: models('Flash'), onmodel, onsend: () => {} });
+
+		await page.getByRole('button', { name: /Flash/ }).first().click();
+		(page.getByRole('menuitemradio', { name: /Sonnet/ }).element() as HTMLElement).click();
+		expect(onmodel).toHaveBeenCalledExactlyOnceWith('admin:Sonnet');
+		await expect.element(page.getByRole('button', { name: /Flash/ })).toBeVisible();
+
+		await rerender({ model: 'Sonnet', models: models('Sonnet') });
+		await expect.element(page.getByRole('button', { name: /Sonnet/ })).toBeVisible();
+	});
 });

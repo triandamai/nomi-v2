@@ -501,7 +501,7 @@ pub fn publish_event(environment: &str, ok: bool, detail: Option<&str>, url: Opt
 }
 
 /// The project owner's language, for what Nomi says in the project's chat.
-async fn project_locale(pool: &PgPool, project_id: Uuid) -> nomi_i18n::Locale {
+pub(crate) async fn project_locale(pool: &PgPool, project_id: Uuid) -> nomi_i18n::Locale {
     match sqlx::query_scalar::<_, Uuid>("SELECT user_id FROM projects WHERE id = $1").bind(project_id).fetch_optional(pool).await {
         Ok(Some(owner)) => person_locale(pool, owner).await,
         _ => nomi_i18n::Locale::from_code_or_default(None),

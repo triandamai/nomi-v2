@@ -1382,7 +1382,7 @@
 	"admin_cfg_relay": "Relay",
 	"admin_cfg_relay_desc": "The images and packages projects’ backends are built from.",
 	"admin_cfg_domains": "Domains",
-	"admin_cfg_domains_desc": "The base domain every published app is addressed under (<slug>.<apps_base_domain>) on Cloudflare Workers for Platforms or Shipyard.",
+	"admin_cfg_domains_desc": "Published apps live at <name>.<domain>, and shared previews at dev-<code>.<domain>.",
 	"admin_cfg_xendit": "Payments · Xendit",
 	"admin_cfg_xendit_desc": "The keys plans are paid with. Test them after saving.",
 	"admin_cfg_sandbox": "Sandbox",
