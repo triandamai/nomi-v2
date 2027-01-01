@@ -42,8 +42,17 @@ const FUNCTIONS_PORT: u16 = 8000;
 const STEP_DATABASE: &str = "making its database";
 
 const MISSING: &str = "Set Google Cloud Run, the database server at Google and Relay's images first.";
+/// The first version that runs on a database server whose administrator isn't a superuser.
+const FIRST_VERSION: [u32; 3] = [0, 1, 6];
+const TOO_OLD: &str = "Relay has to be version 0.1.6 or newer to run at Google. Once that image is in the registry, set the image version above and try again.";
 const STILL_SETTING_UP: &str = "The backend for published apps is still being set up. Try again in a few minutes.";
 const NOT_WORKING: &str = "The backend for published apps couldn't be set up. A Nomi operator has to look at it in Admin → Configuration → Relay.";
+
+/// Whether `version` is known to be too old. One that isn't three numbers is the operator's call.
+fn too_old(version: &str) -> bool {
+    let numbers: Option<Vec<u32>> = version.trim_start_matches('v').split('.').map(|part| part.parse().ok()).collect();
+    numbers.is_some_and(|numbers| numbers.len() == 3 && numbers.as_slice() < FIRST_VERSION.as_slice())
+}
 
 #[derive(Serialize, Deserialize)]
 struct Keys {
@@ -327,6 +336,9 @@ pub async fn start_provision(pool: PgPool, http: reqwest::Client, settings_key: 
     let internal = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
     let incomplete = || (StatusCode::UNPROCESSABLE_ENTITY, MISSING.to_string());
     let images = images(&pool, &settings_key).await.map_err(|_| incomplete())?;
+    if too_old(&images.version) {
+        return Err((StatusCode::UNPROCESSABLE_ENTITY, TOO_OLD.to_string()));
+    }
     let config = crate::configuration::cloud_run_for(&pool, Some(&settings_key)).await.ok_or_else(incomplete)?;
     let server = google_databases::server(&pool, &settings_key).await.map_err(internal)?.ok_or_else(incomplete)?;
     let under_way = row(&pool).await.map_err(internal)?.is_some_and(|row| row.state == CREATING && (Utc::now() - row.updated_at).num_seconds() < STALE_AFTER_SECS);

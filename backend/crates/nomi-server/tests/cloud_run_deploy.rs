@@ -572,8 +572,12 @@ async fn published_projects_share_one_relay_at_google(pool: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "nothing starts before its server and images are set");
 
     let server = world.with_sql_server().await;
-    let images = json!({ "values": { "relay_image": "registry.test/nomi/relay", "functions_image": "registry.test/nomi/relay-functions", "version": "0.1.6" } });
-    assert_eq!(world.call("PUT", "/api/admin/configuration/relay", Some(images)).await.0, StatusCode::OK);
+    for version in ["0.1.5", "0.1.6"] {
+        let (status, why) = world.call("POST", &format!("{PRODUCTION_RELAY}/provision"), None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+        let images = json!({ "values": { "relay_image": "registry.test/nomi/relay", "functions_image": "registry.test/nomi/relay-functions", "version": version } });
+        assert_eq!(world.call("PUT", "/api/admin/configuration/relay", Some(images)).await.0, StatusCode::OK);
+    }
     let mut passwords = Vec::new();
     for _ in 0..2 {
         let (status, view) = world.call("POST", &format!("{PRODUCTION_RELAY}/provision"), None).await;

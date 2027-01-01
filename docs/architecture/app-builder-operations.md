@@ -37,7 +37,59 @@ staging before pointing production at Cloud Run.
      `<region>-docker.pkg.dev/<project>/<repository>`. **Test connection**, then make it the active
      provider.
 
-Projects already published elsewhere move on their next publish.
+Projects already published elsewhere move on their next publish. Their data doesn't: an app whose
+database or Relay backend is already on Shipyard keeps it there.
+
+## Put databases at Google
+
+One Cloud SQL server holds a database and login per published app, and one for Relay. Nomi makes them.
+
+1. Turn on the Cloud SQL Admin, Compute Engine and Service Networking APIs.
+2. Create a Cloud SQL for PostgreSQL server (16 or newer) in Cloud Run's region, with backups and
+   point-in-time recovery on. Give it a private address on a VPC network, and a public address whose
+   authorized networks hold only the address Nomi's server calls from. Nomi makes databases and runs
+   migrations over the public one; apps use the private one.
+3. Set `max_connections` for the apps you expect: an app's login may hold 32, Relay's 40.
+4. Admin → Configuration → App hosting → Google Cloud Run:
+   - Cloud SQL administrator address: `postgres://postgres:<password>@<public IP>:5432/postgres?sslmode=require`.
+   - Cloud SQL private address: the private IP, with `:port` if it isn't 5432.
+   - Private network (VPC): its name; `default` when left empty.
+5. Give the deployer service account **Compute Network User**, so services can join the network.
+
+From then on an app that uses Postgres gets its database at its first publish, and
+Admin → Configuration → App databases lists it. Deleting a project lists its database for a person to
+delete; nothing drops it by itself. New logins can still connect to the server's own `postgres`
+database: `REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;` closes it.
+
+## Put Relay at Google
+
+Projects with a Relay backend share one Relay for what they publish, each with its own schema and
+logins. It's one instance that never sleeps, so it costs money all the time, and an update interrupts
+it briefly.
+
+1. Put databases at Google first.
+2. Release Relay 0.1.6 or newer and see both images in the registry (`relay-service.yml` pushes them
+   from `main` and from production tags). Then set Admin → Configuration → Relay → Image version.
+   Setting a version that isn't pushed yet stops every new backend with "not found".
+3. The same page → **Backend for published apps** → **Set up**. It takes a few minutes and says which
+   step it's on. Setting it up again updates it and keeps its keys.
+
+A project joins at its next publish if it has no live backend yet. Secrets Nomi keeps at Google come
+along; the publish names any that have to be set again.
+
+## Build at Google
+
+Cloud Build installs and builds published apps, so neither Nomi's server nor Shipyard does.
+
+1. Turn on the Cloud Build and Cloud Storage APIs.
+2. Create a private bucket, with a lifecycle rule that deletes objects after 1 day. Nomi deletes each
+   build's files itself; the rule is for a build it was stopped in.
+3. Make a service account named `nomi-builder` with **Logs Writer** and nothing else. The app's own
+   code runs as it during a build, so any other role is one every app would have.
+4. Give the deployer **Cloud Build Editor** on the project and **Storage Object Admin** on the bucket.
+5. Admin → Configuration → App build runner: the bucket, the region if builds have to stay in one,
+   and Google Cloud Build as the primary runner. Leave another runner on as the fallback, or switch
+   them all off to build only at Google.
 
 ## Set up development databases
 
@@ -181,6 +233,8 @@ to work before anyone signs in.
 | `APP_HOSTING_PROVIDER` | App hosting, active provider |
 | `GCP_APPS_SERVICE_ACCOUNT_KEY`, `GCP_APPS_REGION`, `GCP_APPS_IMAGE_REPOSITORY` | App hosting, Google Cloud Run |
 | `GCP_APPS_MEMORY_MB`, `GCP_APPS_MAX_INSTANCES`, `GCP_APPS_RUNTIME_IMAGE`, `GCP_APPS_API_BASE` | App hosting, Google Cloud Run (optional) |
+| `GCP_APPS_SQL_ADMIN_URL`, `GCP_APPS_SQL_PRIVATE_HOST`, `GCP_APPS_VPC_NETWORK` | App hosting, Google Cloud Run (databases) |
+| `CLOUD_BUILD_BUCKET`, `CLOUD_BUILD_REGION` | App build runner |
 | `CF_APPS_ACCOUNT_ID`, `CF_APPS_API_TOKEN`, `CF_APPS_KV_NAMESPACE_ID`, `CF_APPS_ZONE_ID` | App hosting, Cloudflare |
 
 `PREVIEW_HOST_SUFFIX` is set on the frontend only ([steps](../cloudflare-deployment.md#preview-hosts)).
@@ -201,6 +255,12 @@ the ledger.
 - [ ] Publish an app without data. The address answers through Cloudflare, and the image digest in
       Google matches the publish's.
 - [ ] Add a database, publish an app with a migration, and see its table.
+- [ ] With Cloud SQL set, publish an app that uses Postgres and was never published. It gets a database
+      by itself, and the publish after that keeps its data.
+- [ ] Publish with Google Cloud Build as the primary runner. The publish names it, the bucket is empty
+      afterwards, and a build that fails shows its log.
+- [ ] Set up the backend for published apps, publish two projects with a Relay backend, sign in to
+      both, call a function, and see that neither reads the other's data.
 - [ ] Publish a version that fails to start. The earlier one stays live.
 - [ ] The project's logs show what the app printed.
 - [ ] Back up the app's database, restore it into a new one, register that and publish.
