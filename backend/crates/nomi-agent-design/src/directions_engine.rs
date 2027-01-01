@@ -277,8 +277,8 @@ pub fn build_fallback_artboard(
     let screen_id = screen_id(slot);
     let prefix = slot_prefix(slot);
 
-    let bg = color_or(dir, 0, "#FAF8F5");
-    let surface = color_or(dir, 1, "#FFFFFF");
+    let bg = color_or(dir, 0, "#F7F7F7");
+    let surface = color_or(dir, 1, "#FDFDFD");
     let ink = color_or(dir, 2, "#18181B");
     let accent = color_or(dir, 3, &color_or(dir, 1, "#2563EB"));
     let muted = if hex_luminance(&bg).is_some_and(|l| l < 0.2) {
@@ -571,6 +571,7 @@ fn build_worker_prompts(
         has_approved_design: false,
         is_revision: false,
         page_count: 1,
+        style: None,
         request_text: &dir.summary,
     });
     let mut system = format!(

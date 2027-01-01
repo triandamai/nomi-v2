@@ -19,10 +19,9 @@ Make every screen look designed for its real subject rather than assembled from 
 - On redesigns, fix UX flaws instead of copying them; keep the brand essence and hue family.
 
 ## Material, media and honesty
-- Draw color from real material and light (paper, wood, ceramic, coffee, ink) rather than generic software swatches; keep warm cream only where it separates clearly from neighboring surfaces.
+- Draw the accent from the subject itself (a product, a uniform, an ingredient); photos, type and layout do the rest.
 - Give each material one job. Compose each screen in one go so palette, type, and controls unify.
 - Match photograph lighting to the page ground and never mix flat vector illustrations with real photography in the same slot. When an empty state or onboarding moment genuinely needs illustration, keep the artwork abstract, minimal and symmetrical so it never competes with real UI.
-- Never invent customer claims, guarantees, fake social proof or artificial urgency. Label sample figures and demo states clearly.
 
 ## Subtract before showing
 - Doubt every element: what does it help the person do, does the interaction or a neighbour already say it, does it belong at this step? Remove, merge or move whatever has no answer; if a plain version is clearer, use it.

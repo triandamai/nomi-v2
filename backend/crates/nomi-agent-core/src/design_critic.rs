@@ -178,6 +178,7 @@ pub fn build_request(input: &CritiqueInput<'_>) -> LlmRequest {
         has_approved_design: input.has_approved_design,
         is_revision: input.design_feedback.is_some(),
         page_count: input.page_count,
+        style: None,
         request_text: input.request_text,
     });
     let system = format!("{critic_prompt}\n\n## Active Nomi Craft Skills\n{skills}");

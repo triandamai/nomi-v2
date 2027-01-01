@@ -315,6 +315,7 @@ impl Gate<'_> {
             .flatten()
             .map(|fb| nomi_agent_core::session_feedback::format_for_prompt(&fb));
         let has_approved_design = nomi_agent_core::design_handoff::for_builder(conn, ctx.session_id, ctx.user_id).await.is_some();
+        let style = nomi_agent_core::what_was_asked::named_style(conn, ctx.session_id).await;
         let round = (rounds.inspector_looks.len() + 1) as u32;
         db.rest();
         let said_before = rounds.inspector_looks.last().map(Vec::as_slice).unwrap_or_default();
@@ -329,6 +330,7 @@ impl Gate<'_> {
                 taste_analysis: taste_analysis.as_deref(),
                 design_feedback: design_feedback.as_deref(),
                 has_approved_design,
+                style,
                 round,
             },
         )

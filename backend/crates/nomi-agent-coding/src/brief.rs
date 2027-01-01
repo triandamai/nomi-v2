@@ -459,7 +459,8 @@ pub async fn task_brief_with_interactor(
     let request_text = request_context_text(messages, &plan_hint);
     let session_feedback = nomi_agent_core::session_feedback::load(&mut **conn, session_id).await.ok().flatten();
     let is_revision = session_feedback.is_some() || (!files.is_empty() && messages.iter().filter(|m| m.role == LlmRole::User).count() > 1);
-    brief.push_str(&craft_section_for(has_handoff, page_count, &request_text, is_revision));
+    let style = nomi_agent_core::what_was_asked::named_style(&mut **conn, session_id).await;
+    brief.push_str(&craft_section(has_handoff, page_count, &request_text, is_revision, style));
     if let Ok(Some(ds)) = nomi_agent_core::design_system::load(&mut **conn, session_id).await {
         brief.push_str(&format!("{}\n\n", nomi_agent_core::design_system::format_for_prompt(&ds)));
     }
@@ -497,12 +498,7 @@ fn request_context_text(messages: &[LlmMessage], plan_hint: &str) -> String {
     }
 }
 
-#[allow(dead_code)]
-pub(crate) fn craft_section(has_handoff: bool, page_count: usize, request_text: &str) -> String {
-    craft_section_for(has_handoff, page_count, request_text, false)
-}
-
-pub(crate) fn craft_section_for(has_handoff: bool, page_count: usize, request_text: &str, is_revision: bool) -> String {
+pub(crate) fn craft_section(has_handoff: bool, page_count: usize, request_text: &str, is_revision: bool, style: Option<nomi_craft_skills::named_style::Style>) -> String {
     let rules = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN_CRAFT_RULES);
     let skills = nomi_craft_skills::render_for_brief(&nomi_craft_skills::CraftContext {
         audience: nomi_craft_skills::Audience::Koda,
@@ -511,9 +507,10 @@ pub(crate) fn craft_section_for(has_handoff: bool, page_count: usize, request_te
         has_approved_design: has_handoff,
         is_revision,
         page_count,
+        style,
         request_text,
     });
-    let pipeline = "## Code-Design Pipeline (5 Founding Designer Stages)\nWork through all five stages internally on every new build—self-answer any unstated brief questions from the user's prompt and brief as sensible assumptions rather than interrupting them:\n1. The brief — establish the real person, before/after feeling, 10-second goal, device/format posture (one thumb, keyboard, or across a room), and in/out limits.\n2. The brand — define what this audience loves vs rolls their eyes at, study `refs.nomi.build` via `sora-refs` when available (`save_taste_analysis`), and lock palette swatches, theme-matched typography, radii, and semantic tokens with `save_design_system`.\n3. The product — settle sections, primary journey, density, real content, and all states before styling; generate or attach real photography with `make_pictures`.\n4. The interface — pick the right point on the Style Dial (Functional to Expressive) for this brief, give each material one job, compose in one go on `$lib/components/ui/` (`bits-ui` + `shadcn-svelte`) and locked `DESIGN-SYSTEM.md` tokens, and verify the running preview.\n5. Fresh first-user review — call `build_ready` so a strictly fresh blind Design Critic runs a cold first-glance test on desktop and mobile screenshots (up to 2 rounds until Ready).";
+    let pipeline = "## Code-Design Pipeline (5 Founding Designer Stages)\nWork through all five stages internally on every new build—self-answer any unstated brief questions from the user's prompt and brief as sensible assumptions rather than interrupting them:\n1. The brief — establish the real person, before/after feeling, 10-second goal, device/format posture (one thumb, keyboard, or across a room), and in/out limits.\n2. The brand — define what this audience loves vs rolls their eyes at, study `refs.nomi.build` via `sora-refs` when available (`save_taste_analysis`), and lock palette swatches, theme-matched typography, radii, semantic tokens and the layout (three compared, one chosen) with `save_design_system`.\n3. The product — settle what each part of that layout shows, primary journey, density, real content, and all states before styling; generate or attach real photography with `make_pictures`.\n4. The interface — pick the right point on the Style Dial (Functional to Expressive) for this brief, give each material one job, compose in one go on `$lib/components/ui/` (`bits-ui` + `shadcn-svelte`) and locked `DESIGN-SYSTEM.md` tokens, and verify the running preview.\n5. Fresh first-user review — call `build_ready` so a strictly fresh blind Design Critic runs a cold first-glance test on desktop and mobile screenshots (up to 2 rounds until Ready).";
     format!("## Design Craft\n{rules}\n\n{pipeline}\n\n{skills}\n\n")
 }
 
@@ -846,7 +843,7 @@ mod craft_brief_tests {
 
     #[test]
     fn injects_all_seven_core_skills_automatically_without_role_extras_on_simple_app() {
-        let section = craft_section(false, 1, "Kasir toko roti");
+        let section = craft_section(false, 1, "Kasir toko roti", false, None);
         for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Design System Standard", "# Writing", "# Accessibility", "# Motion"] {
             assert!(section.contains(heading), "missing {heading}");
         }
@@ -856,7 +853,7 @@ mod craft_brief_tests {
 
     #[test]
     fn auto_attaches_role_and_showcase_skills_when_context_matches() {
-        let section = craft_section(true, 4, "Landing page profil usaha dengan bento fitur");
+        let section = craft_section(true, 4, "Landing page profil usaha dengan bento fitur", false, None);
         assert!(section.contains("# Product Showcase"));
         assert!(section.contains("# Build from Approved Design"));
         assert!(section.contains("# Design System Standard"));

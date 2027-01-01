@@ -22,6 +22,7 @@ mod saves;
 pub mod seat;
 pub mod second_look;
 pub mod starter_parts;
+mod web_imports;
 mod wide_parts;
 
 use nomi_agent_core::ToolContext;

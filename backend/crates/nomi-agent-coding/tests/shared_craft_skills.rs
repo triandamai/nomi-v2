@@ -88,6 +88,53 @@ async fn koda_gets_refs_mcp_tools_shared_rules_and_session_taste_analysis(pool: 
     assert!(context.contains("Proportion: airy top header."), "{context}");
 }
 
+const MINIMALIST: &str = "# Minimalist and Clean";
+
+async fn person_says(pool: &PgPool, session_id: Uuid, sender: Uuid, text: &str) {
+    sqlx::query("INSERT INTO messages (session_id, sender_channel_identity_id, content, created_at) VALUES ($1, $2, $3, clock_timestamp())")
+        .bind(session_id)
+        .bind(sender)
+        .bind(text)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_keeps_the_minimalist_style_from_the_persons_own_words_until_they_turn_it_down(pool: PgPool) {
+    let (user_id, session_id, _project_id) = seed_session_with_project(&pool).await;
+    let sender: Uuid = sqlx::query_scalar("INSERT INTO channel_identities (user_id, channel, channel_user_id) VALUES ($1, 'web', gen_random_uuid()::text) RETURNING id")
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let koda = CodingAgent::new(ProjectStore::at(std::env::temp_dir()));
+    let uses_the_style = || async {
+        let mut conn = pool.acquire().await.unwrap();
+        koda.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap().contains(MINIMALIST)
+    };
+
+    person_says(&pool, session_id, sender, "Bikinin halaman produk sepatu kulit").await;
+    sqlx::query("INSERT INTO messages (session_id, content, created_at) VALUES ($1, 'Siap, tampilan minimalis ya', clock_timestamp())").bind(session_id).execute(&pool).await.unwrap();
+    assert!(!uses_the_style().await, "only the person's own words count");
+
+    person_says(&pool, session_id, sender, "gayanya minimalis ya").await;
+    assert!(uses_the_style().await);
+
+    for _ in 0..8 {
+        person_says(&pool, session_id, sender, "oke lanjut").await;
+    }
+    assert!(uses_the_style().await, "later messages must not lose it");
+
+    person_says(&pool, session_id, sender, "terlalu minimalis, kasih warna").await;
+    assert!(!uses_the_style().await);
+
+    person_says(&pool, session_id, sender, "gayanya profesional aja").await;
+    let mut conn = pool.acquire().await.unwrap();
+    let context = koda.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+    assert!(context.contains("# Professional\n") && !context.contains(MINIMALIST), "the newest style they named decides");
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn koda_saves_design_system_and_runs_blind_design_critic_saving_reviews(pool: PgPool) {
     let (user_id, session_id, project_id) = seed_session_with_project(&pool).await;
@@ -215,6 +262,8 @@ async fn koda_saves_design_system_and_runs_blind_design_critic_saving_reviews(po
     let req = &not_ready.received_requests.lock().unwrap()[0];
     assert!(req.tools.is_empty(), "blind critic must hold zero tools");
     assert!(req.system.as_deref().unwrap().contains("# Design System Standard"));
+    assert!(!req.system.as_deref().unwrap().contains(MINIMALIST), "nobody asked for the style yet");
+    person_says(&pool, session_id, sender, "Bagus, tapi pakai gaya minimalis").await;
 
     let ready = FakeLlmProvider::success(LlmResponse {
         content: vec![LlmBlock::Text {
@@ -233,6 +282,7 @@ async fn koda_saves_design_system_and_runs_blind_design_critic_saving_reviews(po
     });
     let ctx_round_2 = ToolContext { provider: Some(&ready), ..ToolContext::new(session_id, seat, user_id, "coding", "Koda") };
     koda.execute_long_tool(&mut Db::for_turn(&pool, turn), &ctx_round_2, "build_ready", &pages_input).await.unwrap().unwrap();
+    assert!(ready.received_requests.lock().unwrap()[0].system.as_deref().unwrap().contains(MINIMALIST), "the critic judges by the style that was asked for");
 
     let rows: Vec<(i32, String)> = sqlx::query_as("SELECT round, verdict FROM design_critic_reviews WHERE session_id = $1 AND agent_type = 'coding' ORDER BY round")
         .bind(session_id)

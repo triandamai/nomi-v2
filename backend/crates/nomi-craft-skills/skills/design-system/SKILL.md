@@ -31,13 +31,7 @@ Check starter `#lib/components/ui/*` first (`avatar`, `badge`, `bars`, `button`,
   - Filterable Table/List: search + `Select`/`Tabs` above desktop `Table` and stacked `390px` cards (never render both at once).
   - Split Operator View (POS/Inbox/Schedule): main grid beside sticky `h-[calc(100dvh-4rem)]` detail/order panel with inner list scroll and pinned totals + primary action.
   - Settings & Forms: grouped two-column form sections with `Input`, `Textarea`, `Switch`, `Checkbox`, `Select`, `Separator`.
-- Landing pages & public sites:
-  - Hero: editorial split or full-bleed photo with scrim; 1 primary CTA + optional quiet secondary CTA.
-  - Bento/Feature: asymmetric 2-4 tile grid with real subjects, live controls, or photos.
-  - Pricing: 2-3 tiers with billing toggle (`Switch`/`Tabs`), 1 highlighted `Card`, real terms beside prices.
-  - Proof & Stats: concrete quotes or verified metrics in calm rows.
-  - FAQ: `bits-ui` `Accordion` with plain answers.
-  - Closing CTA + compact multi-column footer.
+- Landing pages & public sites have no standard order of parts. Build the `## Layout` settled in `DESIGN-SYSTEM.md`. Prices, questions (`Accordion`), proof or a closing call come in only when this visitor needs them and the facts are real.
 
 ## 4. Layer boundaries (multi-screen apps)
 - One-way imports: `src/routes/**` -> `src/lib/components/*.svelte` -> `src/lib/components/ui/**`.

@@ -13,7 +13,7 @@ Use color for hierarchy, state and recognition rather than decorating every card
 
 ## Palette and semantic tokens
 - Build from one neutral ramp (canvas, surface, subtle surface, border, muted text, primary text), one accent ramp, and only the semantic status colors the screen renders (success, warning, danger).
-- Use neutral untinted text colors in light and dark modes (pure black, white, or untinted greys), while keeping surface neutrals in one consistent family.
+- Ground: page, surfaces, borders and text are untinted greys, never pure `#000000` or `#FFFFFF`. Light: page `#F4F4F4-#FAFAFA`, surface up to `#FDFDFD`, text `#1A1A1A`. Dark: page `#0E0E0E-#161616`, surface lighter, text `#EDEDED`. No cream, sand or green-grey ground, even if the subject or a reference has it, unless the person asks for it.
 - Define raw values once, then reference semantic tokens everywhere (`--background`, `--surface`, `--border`, `--foreground`, `--muted-foreground`, `--primary`, `--primary-foreground`, `--destructive`). Never reuse a border token as text or a text token as a border.
 - Prefer `oklch()` in Tailwind v4 (`layout.css`) for even lightness steps, or stay consistent with hex when matching Sora's `.pen` tokens.
 
