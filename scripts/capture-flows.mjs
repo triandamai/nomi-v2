@@ -95,6 +95,7 @@ const state = {
 	theme: 'dark',
 	onboardingNeeded: false,
 	challengeExpired: false,
+	deployDown: false,
 };
 
 function startMockApi() {
@@ -119,6 +120,7 @@ function startMockApi() {
 			});
 
 		if (path === '/health') return res.writeHead(200).end('ok');
+		if (state.deployDown && path === `/api/projects/${BUILD_WEB_PROJECT_ID}/deploy`) return json({}, 503);
 		if (shouldProxyToBuildStub(path)) return proxyToStub(req, res);
 		if (path === '/api/maintenance') return json({ enabled: false, message: null, until: null });
 		if (path === '/api/waitlist/status') return json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' });
@@ -1399,6 +1401,29 @@ const CAPTURE_SPECS = [
 		act: publishBeingPrepared,
 	},
 	{
+		key: 'BUILD-07/publish-loading-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		before: () => { state.deployDown = true; },
+		after: () => { state.deployDown = false; },
+	},
+	{
+		key: 'BUILD-07/deployments-unreachable',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		before: () => { state.deployDown = true; },
+		after: () => { state.deployDown = false; },
+		act: async (page) => {
+			await page.locator('aside, nav').getByRole('button', { name: /^Deployments$/i }).first().click();
+			await page.getByText('Deployments couldn’t load').waitFor({ timeout: 15_000 });
+			await page.waitForTimeout(350);
+		},
+	},
+	{
 		key: 'BUILD-07/panel-deployments',
 		width: 1280,
 		height: 800,
@@ -1969,17 +1994,20 @@ function buildCapturedManifests(capturedAt) {
 			route: '/(app)/projects/[id]',
 			capturedAt,
 			sections: [
-				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile'] },
+				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile', 'build-07-unreachable', 'build-07-loading-mobile'] },
 			],
 			frames: [
 				{ id: 'build-07-publish', name: '1 · Confirm Publish dialog', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Review change summary and publish live with one click.', captures: cap('BUILD-07/publish-dialog') },
 				{ id: 'build-07-deployments', name: '2 · Deployments & Rollback', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Version timeline with live marker and one-click rollback.', captures: cap('BUILD-07/panel-deployments') },
 				{ id: 'build-07-preparing', name: '3 · Getting ready to publish', x: 0, y: 940, width: 1280, height: 800, state: 'loading', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The backend is woken and the database updated before the app goes live.', captures: { dark: 'docs/ux/flows/captures/BUILD-07/publish-preparing-dark.webp', light: 'docs/ux/flows/captures/BUILD-07/publish-preparing-light.webp' } },
 				{ id: 'build-07-preparing-mobile', name: '4 · Getting ready on a phone', x: 1420, y: 940, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The backend is woken and the database updated before the app goes live.', captures: { dark: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-dark.webp', light: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-light.webp' } },
+				{ id: 'build-07-unreachable', name: '5 · Deployments couldn’t load', x: 0, y: 1880, width: 1280, height: 800, state: 'error', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Nomi keeps trying by itself, and Retry asks at once.', captures: cap('BUILD-07/deployments-unreachable') },
+				{ id: 'build-07-loading-mobile', name: '6 · Checking on a phone', x: 1420, y: 1880, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Publish is there from the start, and turns on once its state is known.', captures: cap('BUILD-07/publish-loading-mobile') },
 			],
 			edges: [
 				{ id: 'build-07-e1', fromFrameId: 'build-07-publish', toFrameId: 'build-07-deployments', fromSide: 'right', toSide: 'left', label: 'View history', kind: 'happy' },
 				{ id: 'build-07-e2', fromFrameId: 'build-07-publish', toFrameId: 'build-07-preparing', fromSide: 'bottom', toSide: 'top', label: 'Publish', kind: 'happy' },
+				{ id: 'build-07-e3', fromFrameId: 'build-07-preparing', toFrameId: 'build-07-unreachable', fromSide: 'bottom', toSide: 'top', label: 'Can’t be read', kind: 'branch' },
 			],
 		},
 		'BUILD-08': {

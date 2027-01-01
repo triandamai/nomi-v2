@@ -2,7 +2,7 @@
 	import { PlugZap } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
-	import type { ConfigField, ConfigSection } from '$lib/admin/api';
+	import type { ConfigField, ConfigSection, HostingCheck, HostingCheckPart } from '$lib/admin/api';
 	import {
 		fieldLabel,
 		HOSTING_PROVIDERS,
@@ -24,7 +24,7 @@
 	import Tag from '$lib/ds/status/Tag.svelte';
 
 	type SaveFeedback = { ok: true } | { ok: false; detail?: string } | null;
-	type TestFeedback = { ok: true; success: boolean; message: string } | { ok: false; detail?: string } | null;
+	type TestFeedback = { ok: true; success: boolean; message: string; checks?: HostingCheck[] } | { ok: false; detail?: string } | null;
 
 	type Props = {
 		section: ConfigSection;
@@ -63,6 +63,15 @@
 		activeProvider = next;
 		selectedProvider = next;
 	}
+
+	const CHECK_LABELS: Record<HostingCheckPart, () => string> = {
+		run: m.admin_cfg_check_run,
+		build: m.admin_cfg_check_build,
+		registry: m.admin_cfg_check_registry,
+		database: m.admin_cfg_check_database,
+		relay: m.admin_cfg_check_relay,
+		address: m.admin_cfg_check_address,
+	};
 
 	const source = (field: ConfigField) =>
 		field.source === 'saved'
@@ -200,6 +209,19 @@
 					text={testFeedback.success ? m.admin_config_test_ok() : m.admin_config_test_failed()}
 					detail={testFeedback.message || undefined}
 				/>
+				{#if testFeedback.checks?.length}
+					<ul aria-label={m.admin_cfg_checks()} class="flex flex-col divide-y divide-border rounded-sm border border-border">
+						{#each testFeedback.checks as check (check.part)}
+							<li class="flex flex-col gap-1 p-3 sm:flex-row sm:gap-4">
+								<div class="flex shrink-0 items-center justify-between gap-3 sm:w-52 sm:self-start">
+									<span class="text-ui font-medium text-text">{CHECK_LABELS[check.part]()}</span>
+									<Status kind={check.ok ? 'live' : 'failed'} label={check.ok ? m.admin_cfg_check_ready() : m.admin_cfg_check_missing()} small />
+								</div>
+								<p class="min-w-0 flex-1 text-caption text-pretty break-words text-text-2">{check.message}</p>
+							</li>
+						{/each}
+					</ul>
+				{/if}
 			{:else}
 				<Notice kind="error" text={m.admin_config_test_failed()} detail={testFeedback.detail} />
 			{/if}
