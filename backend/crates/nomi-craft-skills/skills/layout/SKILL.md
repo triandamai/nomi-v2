@@ -12,6 +12,7 @@ source: Nomi
 Build layouts that hold from 320px phones to wide desktops without overlaps, squashed controls or sideways scroll.
 
 ## Structure and spacing
+- Match device, size and posture (one thumb, keyboard, or across a room): a stranger should tell if it is an app or a website from one picture. Follow native platform patterns unless the brief asks to break them.
 - Group with whitespace first, subtle surface tint second, hairline dividers last. Put at least 2x as much space between groups as inside one (e.g. `8px` inside, `16-24px` between).
 - Align elements to a small set of shared edges; indent nested levels by one spacing step (`16px`). Avoid near-tangents (edges 1-3px apart): either align flush or separate by at least `8px`.
 - Keep visual order equal to DOM/reading order: lead with identifying content, trail with metadata and actions. Never reorder visually with `order` or `row-reverse`.

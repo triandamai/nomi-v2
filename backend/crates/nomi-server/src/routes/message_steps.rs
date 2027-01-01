@@ -57,7 +57,7 @@ impl BuildStage {
 
 pub fn build_stage_for(tool: &str, input: &Value) -> Option<BuildStage> {
     match tool {
-        "save_design_system" | "save_taste_analysis" | "propose_directions" | "generate_visual_directions" | "look_at_references" | "make_moodboard" => {
+        "save_design_system" | "save_taste_analysis" | "save_design_feedback" | "propose_directions" | "generate_visual_directions" | "look_at_references" | "make_moodboard" => {
             Some(BuildStage::BrandDirection)
         }
         "use_connected_tool" if is_reference_site(input.get("server").and_then(Value::as_str).unwrap_or_default()) => {
@@ -111,6 +111,7 @@ pub fn step_detail(tool: &str, input: &Value) -> Option<String> {
             Some(if swatches.is_empty() { "DESIGN-SYSTEM.md".to_string() } else { swatches.join(" ") })
         }
         "save_taste_analysis" => Some("TASTE-ANALYSIS.md".to_string()),
+        "save_design_feedback" => Some("DESIGN-FEEDBACK.md".to_string()),
         "review_design" | "build_ready" => Some("1440 and 390".to_string()),
         _ => ["query", "url", "path", "command", "title", "name", "description", "category", "topic"].iter().find_map(|k| field(k)).map(str::to_string),
     };
@@ -279,6 +280,7 @@ mod tests {
     fn maps_koda_and_sora_tools_onto_the_six_code_design_stages() {
         assert_eq!(build_stage_for("save_design_system", &json!({})), Some(BuildStage::BrandDirection));
         assert_eq!(build_stage_for("save_taste_analysis", &json!({})), Some(BuildStage::BrandDirection));
+        assert_eq!(build_stage_for("save_design_feedback", &json!({})), Some(BuildStage::BrandDirection));
         assert_eq!(build_stage_for("use_connected_tool", &json!({"server": "sora-refs"})), Some(BuildStage::BrandDirection));
         assert_eq!(build_stage_for("write_plan", &json!({})), Some(BuildStage::PagePlan));
         assert_eq!(build_stage_for("make_pictures", &json!({})), Some(BuildStage::Assets));
@@ -291,6 +293,7 @@ mod tests {
         assert_eq!(build_stage_for("web_search", &json!({})), None);
         assert_eq!(BuildStage::DesignReview.label(), "Reviewing the design");
         assert_eq!(step_detail("save_design_system", &json!({"swatches": ["#141414", "#D9F99D"]})).as_deref(), Some("#141414 #D9F99D"));
+        assert_eq!(step_detail("save_design_feedback", &json!({})).as_deref(), Some("DESIGN-FEEDBACK.md"));
         assert_eq!(step_detail("review_design", &json!({})).as_deref(), Some("1440 and 390"));
     }
 }

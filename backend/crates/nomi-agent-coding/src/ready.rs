@@ -309,6 +309,11 @@ impl Gate<'_> {
             .ok()
             .flatten()
             .map(|t| nomi_agent_core::taste_analysis::format_for_prompt(&t));
+        let design_feedback = nomi_agent_core::session_feedback::load(conn, ctx.session_id)
+            .await
+            .ok()
+            .flatten()
+            .map(|fb| nomi_agent_core::session_feedback::format_for_prompt(&fb));
         let has_approved_design = nomi_agent_core::design_handoff::for_builder(conn, ctx.session_id, ctx.user_id).await.is_some();
         let round = (rounds.inspector_looks.len() + 1) as u32;
         db.rest();
@@ -322,6 +327,7 @@ impl Gate<'_> {
                 app,
                 design_system: design_system.as_deref(),
                 taste_analysis: taste_analysis.as_deref(),
+                design_feedback: design_feedback.as_deref(),
                 has_approved_design,
                 round,
             },
