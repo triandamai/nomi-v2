@@ -161,6 +161,64 @@ describe('cf-app-router fetch handler', () => {
 		assert.equal(res.status, 502);
 	});
 
+	describe('shared development links', () => {
+		const token = '05f4761f5a2d4458768b69e1c8d80e4e';
+		async function open(host, { routes, env = {}, headers = {} } = {}) {
+			const seen = [];
+			const real = globalThis.fetch;
+			globalThis.fetch = async (request) => {
+				seen.push(request);
+				return new Response('from Nomi');
+			};
+			try {
+				const all = {
+					APPS_BASE_DOMAIN: 'nomiapp.web.id',
+					NOMI_API_ORIGIN: 'https://api.nomi.test',
+					NOMI_STAGING_API_ORIGIN: 'https://api-staging.nomi.test',
+					APP_ROUTES: makeKv(routes ?? { previews: { key: 'live-key' }, 'previews-staging': { key: 'staging-key' } }),
+					...env,
+				};
+				return { res: await router.fetch(new Request(`https://${host}/menu?meja=4`, { headers }), all), seen };
+			} finally {
+				globalThis.fetch = real;
+			}
+		}
+
+		it('opens dev-<token> at Nomi, saying which address it was', async () => {
+			const { res, seen } = await open(`dev-${token}.nomiapp.web.id`, { headers: { 'cf-connecting-ip': '203.0.113.7', 'x-forwarded-for': '10.0.0.1', 'x-nomi-router': 'guess' } });
+			assert.equal(await res.text(), 'from Nomi');
+			assert.equal(seen[0].url, 'https://api.nomi.test/menu?meja=4');
+			assert.equal(seen[0].redirect, 'manual');
+			assert.equal(seen[0].headers.get('x-forwarded-host'), `dev-${token}.nomiapp.web.id`);
+			assert.equal(seen[0].headers.get('x-nomi-router'), 'live-key');
+			assert.equal(seen[0].headers.get('x-forwarded-for'), '203.0.113.7');
+		});
+
+		it('sends staging links to staging', async () => {
+			const { seen } = await open(`dev-${token}-staging.nomiapp.web.id`);
+			assert.equal(seen[0].url, 'https://api-staging.nomi.test/menu?meja=4');
+			assert.equal(seen[0].headers.get('x-nomi-router'), 'staging-key');
+		});
+
+		it('says so when Nomi has not shared anything yet', async () => {
+			const { res, seen } = await open(`dev-${token}.nomiapp.web.id`, { routes: {} });
+			assert.equal(res.status, 404);
+			assert.equal(seen.length, 0);
+		});
+
+		it('leaves an app called dev-something alone and never gives it the key', async () => {
+			const { seen } = await open('dev-tools-1a2b3c.nomiapp.web.id', { routes: { previews: { key: 'live-key' }, 'app:dev-tools-1a2b3c': { origin: 'https://tools.a.run.app' } }, headers: { 'x-nomi-router': 'guess' } });
+			assert.equal(new URL(seen[0].url).host, 'tools.a.run.app');
+			assert.equal(seen[0].headers.get('x-nomi-router'), null);
+		});
+
+		it('without Workers for Platforms, passes other apps on to where the domain points', async () => {
+			const { res, seen } = await open('kopi-1a2b3c.nomiapp.web.id', { routes: {} });
+			assert.equal(await res.text(), 'from Nomi');
+			assert.equal(seen[0].url, 'https://kopi-1a2b3c.nomiapp.web.id/menu?meja=4');
+		});
+	});
+
 	describe('apps hosted outside Cloudflare', () => {
 		const origin = 'https://kopi-abc-et.a.run.app';
 		async function through(url, init, initial, answer = () => new Response('from the origin')) {

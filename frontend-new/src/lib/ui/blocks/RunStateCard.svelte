@@ -363,8 +363,14 @@
 			width: 100%;
 		}
 
+		.rs-actions :global(.nv-btn:not(:only-child) svg) {
+			display: none;
+		}
+
 		.rs-actions :global(.nv-btn) {
+			height: auto;
 			min-height: 44px;
+			white-space: normal;
 			font-size: var(--nv-text-control);
 			border-radius: var(--nv-r-md);
 		}

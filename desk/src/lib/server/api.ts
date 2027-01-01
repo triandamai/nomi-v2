@@ -24,6 +24,11 @@ export function requireWikiEditor(locals: App.Locals): User {
 	if (!user?.canEditWiki) error(403, { message: 'Only founders, admins, or granted Wiki editors can edit.' });
 	return user;
 }
+export function requireLearnEditor(locals: App.Locals): User {
+	const user = locals.user as User | null;
+	if (!user?.canEditWiki) error(403, { message: 'You can read Learn pages but not change them. Ask an admin for edit access.' });
+	return user;
+}
 export function requireWikiManager(locals: App.Locals): User {
 	const user = locals.user as User | null;
 	if (!user || (user.role !== 'admin' && !user.isFounder)) {

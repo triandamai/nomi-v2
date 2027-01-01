@@ -5,6 +5,7 @@ export type SampleRef = {
 	id: string;
 	title: string;
 	kind: string;
+	folder: string;
 	styles: string[];
 	topics: string[];
 	moves: string[];
@@ -26,6 +27,7 @@ export const sampleRef = (id: string, changes: Partial<Omit<SampleRef, 'id'>> = 
 	id,
 	title: `Design ${id}`,
 	kind: 'poster',
+	folder: '',
 	styles: ['type'],
 	topics: [],
 	moves: [],

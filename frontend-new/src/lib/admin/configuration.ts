@@ -107,11 +107,11 @@ export const fieldLabel = (section: string, field: string): string => messages[`
 
 export const TESTABLE = ['storage', 'hosting', 'sandbox', 'xendit', 'doku'];
 
-export const BUILD_RUNNER_KINDS = ['boat', 'fly', 'shipyard'] as const;
+export const BUILD_RUNNER_KINDS = ['boat', 'fly', 'shipyard', 'cloud_build'] as const;
 export type BuildRunnerKind = (typeof BUILD_RUNNER_KINDS)[number];
 
 export function isBuildRunnerKind(value: string | null | undefined): value is BuildRunnerKind {
-	return value === 'boat' || value === 'fly' || value === 'shipyard';
+	return (BUILD_RUNNER_KINDS as readonly (string | null | undefined)[]).includes(value);
 }
 
 export function buildRunnerLabel(kind: BuildRunnerKind): string {
@@ -121,12 +121,12 @@ export function buildRunnerLabel(kind: BuildRunnerKind): string {
 export function buildRunnerEnabled(fields: Map<string, ConfigField>, kind: BuildRunnerKind): boolean {
 	const toggle = fields.get(`${kind}_enabled`);
 	if (toggle?.source === 'saved') return toggle.value !== 'off';
-	return true;
+	return kind !== 'cloud_build' || fields.get('primary')?.value === 'cloud_build';
 }
 
 export function computeBuildRunnerOrder(
 	primary: BuildRunnerKind,
-	enabled: Record<BuildRunnerKind, boolean>,
+	enabled: Partial<Record<BuildRunnerKind, boolean>>,
 ): BuildRunnerKind[] {
 	const ordered: BuildRunnerKind[] = [primary];
 	for (const kind of BUILD_RUNNER_KINDS) {
@@ -167,6 +167,9 @@ export const HOSTING_PROVIDER_SPECS: Record<HostingProvider, readonly string[]> 
 		'gcp_api_base',
 		'gcp_max_apps',
 		'gcp_publishes_per_day',
+		'gcp_sql_admin_url',
+		'gcp_sql_private_host',
+		'gcp_vpc_network',
 	],
 };
 

@@ -5,6 +5,7 @@ use nomi_agent_coding::{CodingAgent, USE_CONNECTED_TOOL_NAME};
 use nomi_agent_core::app_check::{AppCheck, PageCheck};
 use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
 use nomi_agent_core::design_system::{self, SAVE_DESIGN_SYSTEM_TOOL_NAME};
+use nomi_agent_core::session_feedback::{self, SAVE_DESIGN_FEEDBACK_TOOL_NAME};
 use nomi_agent_core::mcp_ops::{McpListing, McpOps, SORA_REFS};
 use nomi_agent_core::taste_analysis::{self, SAVE_TASTE_ANALYSIS_TOOL_NAME};
 use nomi_agent_core::{Db, SubAgent, ToolContext};
@@ -131,6 +132,7 @@ async fn koda_saves_design_system_and_runs_blind_design_critic_saving_reviews(po
     let mut conn = pool.acquire().await.unwrap();
     let tools = koda.chat_tools(&mut conn, session_id, user_id, &[]).await;
     assert!(tools.iter().any(|t| t.name == SAVE_DESIGN_SYSTEM_TOOL_NAME));
+    assert!(tools.iter().any(|t| t.name == SAVE_DESIGN_FEEDBACK_TOOL_NAME));
 
     let saved = koda
         .execute_tool(
@@ -151,8 +153,33 @@ async fn koda_saves_design_system_and_runs_blind_design_critic_saving_reviews(po
     let ds = design_system::load(&mut *conn, session_id).await.unwrap().unwrap();
     assert_eq!(ds.swatches, vec!["#141414", "#D9F99D", "#FFFFFF"]);
 
+    let fb_saved = koda
+        .execute_tool(
+            &mut conn,
+            session_id,
+            seat,
+            user_id,
+            SAVE_DESIGN_FEEDBACK_TOOL_NAME,
+            json!({
+                "locked": ["Header and green CTA"],
+                "entries": [{
+                    "quote": "bagian bawah terlalu padat",
+                    "diagnosis": "nested boxes crowd cards on 390x844",
+                    "scope": "sectional",
+                    "fix": "flatten repeating cards onto page ground",
+                    "status": "resolved"
+                }]
+            }),
+        )
+        .await
+        .unwrap();
+    assert!(fb_saved.display_text.contains("DESIGN-FEEDBACK.md"));
+    let fb = session_feedback::load(&mut *conn, session_id).await.unwrap().unwrap();
+    assert_eq!(fb.locked, vec!["Header and green CTA"]);
+
     let context = koda.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains("## Code-Design Pipeline") && context.contains("# Design System Standard") && context.contains("## DESIGN-SYSTEM.md (locked for this session)"), "{context}");
+    assert!(context.contains("## DESIGN-FEEDBACK.md (user critique for this session)") && context.contains("# Post-Design Feedback Mental Model"), "{context}");
     nomi_agent_coding::write_files(
         &mut conn,
         &storage,

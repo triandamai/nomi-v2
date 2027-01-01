@@ -251,6 +251,7 @@ deploy:
   publish_failed_body: "Hosting menghentikan publikasi: %{detail}. Buka deployment proyek untuk melihat log, atau minta Koda memperbaikinya."
   backend_setup_failed_title: "Backend %{name} gagal disiapkan"
   backend_setup_failed_body: "%{detail} Buka sheet Relay proyek dan pilih Coba lagi."
+  backend_not_made: "Database dan backend milik aplikasi ini gagal disiapkan, jadi belum ada yang diterbitkan. Terbitkan lagi untuk mencoba sekali lagi."
   backend_failed_body: "Relay menolak perubahan database: %{detail}. Versi yang sedang aktif tetap berjalan; minta Koda memperbaikinya."
   secrets_left_behind_title: "%{name} perlu kuncinya sekali lagi"
   secrets_left_behind_body: "Aplikasi yang sudah tayang belum bisa memakai kunci ini: %{detail}. Simpan lagi di Lanjutan > Secrets, lalu beres."
@@ -391,6 +392,8 @@ help:
 shared_app:
   opening_title: "Membuka aplikasi..."
   opening_text: "Aplikasinya sedang dibangunkan. Halaman ini terbuka sendiri kalau sudah siap."
+  inactive_title: "Pratinjau ini sedang tidak aktif"
+  inactive_text: "Minta pemilik aplikasi membukanya di Nomi. Halaman ini terbuka sendiri kalau pratinjaunya sudah aktif."
   gone_title: "Link ini sudah tidak aktif"
   gone_text: "Minta link baru ke orang yang mengirimnya."
   resting_title: "Aplikasi ini belum bisa dibuka sekarang"

@@ -8,6 +8,7 @@ const editFrom = (form: FormReader): RefEdit => ({
 	take: form.text('take'),
 	skip: form.text('skip'),
 	kind: form.text('kind'),
+	folder: form.text('folder'),
 	subject: form.text('subject'),
 	character: form.text('character'),
 	styles: form.list('styles'),

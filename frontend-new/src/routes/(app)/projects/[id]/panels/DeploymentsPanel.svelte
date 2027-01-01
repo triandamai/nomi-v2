@@ -12,7 +12,7 @@
 	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { DeployRowData } from '$lib/projects/deploy';
-	import type { FailedPublish } from '../phone';
+	import type { FailedPublish, RunningPublish } from '../phone';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
@@ -20,12 +20,6 @@
 	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import { sanitizeUiError } from './plainError';
-
-	export type RunningPublishInfo = {
-		id: string;
-		version: number;
-		elapsed: string;
-	};
 
 	export type DeploymentsPanelProps = {
 		available: boolean;
@@ -36,7 +30,7 @@
 		role?: string | null;
 		loading?: boolean;
 		error?: string | null;
-		running?: RunningPublishInfo | null;
+		running?: RunningPublish | null;
 		cancelling?: boolean;
 		failure?: FailedPublish | null;
 		rollingBackId?: string | null;
@@ -161,23 +155,24 @@
 		{/if}
 
 		{#if running}
+			{@const stoppable = running.id}
 			<div class="dp-running-card">
 				<ProgressBlock
 					kind="task"
 					agent="koda"
 					title={m.deploy_number({ number: running.version })}
-					detail={m.projects_deploy_sheet_time()}
+					detail={stoppable ? m.projects_deploy_sheet_time() : m.publish_preparing()}
 					status="running"
 					statusLabel={m.deploy_state_running()}
 					eta={running.elapsed || undefined}
 				/>
-				{#if canAdmin && onStopPublish}
+				{#if canAdmin && onStopPublish && stoppable}
 					<div class="dp-card-foot" data-count="1">
 						<Button
 							variant="danger"
 							size="sm"
 							loading={cancelling}
-							onclick={() => onStopPublish(running.id)}
+							onclick={() => onStopPublish(stoppable)}
 						>
 							<Icon icon={Square} size={12} />
 							<span>Stop publish</span>

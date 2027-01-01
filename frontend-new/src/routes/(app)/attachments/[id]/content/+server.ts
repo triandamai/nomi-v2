@@ -7,7 +7,7 @@ const KEPT = ['content-type', 'content-disposition', 'content-length', 'content-
 
 export const GET: RequestHandler = async (event) => {
 	const range = event.request.headers.get('range');
-	const response = await apiFetch(event, `/api/attachments/${encodeURIComponent(event.params.id)}/content`, range ? { headers: { range } } : undefined, { signedOut: 'return' });
+	const response = await apiFetch(event, `/api/attachments/${encodeURIComponent(event.params.id)}/content`, range ? { headers: { range } } : undefined, { signedOut: 'return', file: true });
 	const headers = new Headers();
 	for (const name of KEPT) {
 		const value = response.headers.get(name);

@@ -42,6 +42,8 @@ No database address or storage key is needed for this. An admin makes a key on t
 npm run fill -- path/to/bundle.json notes.jsonl levels.jsonl
 ```
 
+To only set the style of designs that are already there, leave the bundle out: `npm run fill -- --folders folders.jsonl`, with one `{"id", "folder"}` a line. A design that a person moved to another style on its edit page stays there.
+
 The pictures are made smaller on your computer first. It can be stopped and started again, and it follows the same rules as the import. It sends to `https://refs.nomi.build`, or to the address in `REFS_SITE`. Only an admin's key can fill the library, and it stops doing so when that person is no longer an admin. Turn the key off when you are done.
 
 ## Notes for Koda
@@ -81,15 +83,16 @@ There is no limit on calls. Agents that can only sign in with OAuth, such as con
 
 | Path | What it holds |
 |---|---|
-| `src/lib/categories.ts` | Every type, topic, style, way to build, subject and character, with its rule |
+| `src/lib/categories.ts` | Every type, style, topic, detail, way to build, subject and character, with its rule |
 | `src/server/search.ts` | The one search, `searchRefs`, used by the wall and by agents |
 | `src/server/mcp.ts` | What an agent is told; `mcp-tools.ts` has its tools |
 | `src/server/save-ref.ts` | Designs that agents add |
 | `src/server/agent-keys.ts` | The keys agents use |
 | `src/server/import-refs.ts` | The import |
-| `src/server/fill-library.ts` | `POST /api/library/designs`, `notes` and `levels`: the same import, over the site |
+| `src/server/fill-library.ts` | `POST /api/library/designs`, `notes`, `levels` and `folders`: the same import, over the site |
 | `src/server/notes.ts` | Notes for Koda; `picture-note.ts` has the question and checks the answer |
 | `src/server/levels.ts` | How strong each design looks, 1 to 3, and why. Koda learns the look of an app from the strongest. `npm run import-levels -- <levels.jsonl>` writes them |
+| `src/server/folders.ts` | The eleven styles on the Styles page. Each design has one, or none |
 | `src/server/pictures.ts` | Pictures in a folder, or in an S3-compatible bucket |
 | `src/hooks.server.ts` | The sign-in wall in front of every page and picture |
 | `migrations/` | The database, applied on the first request |

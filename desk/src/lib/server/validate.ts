@@ -1,5 +1,6 @@
 import { BRAIN_SECTIONS } from '$lib/domain/brain';
 import { isDate } from '$lib/domain/dates';
+import { LEARN_ICONS, type LearnIconName } from '$lib/domain/learn';
 import { parseVersion } from '$lib/domain/semver';
 import { slugifyWikiTitle } from '$lib/domain/wiki';
 import { PILLARS, PLATFORMS, type ReleaseCategory, type ReleaseFollowUp, type Stats, type WikiAudience, type WikiSpace } from '$lib/domain/types';
@@ -213,4 +214,54 @@ export function parseWikiAccess(b: Body): Result<WikiAccessInput> {
 	if (!memberId && !userId) errors.target = 'Pick a member or account.';
 	if (typeof b.canEditWiki !== 'boolean') errors.canEditWiki = 'Specify true or false.';
 	return done({ memberId, userId, canEditWiki: Boolean(b.canEditWiki) }, errors);
+}
+
+const LEARN_BODY_LIMIT = 100_000;
+const learnBody = (v: unknown, errors: Record<string, string>): string => {
+	const body = typeof v === 'string' ? v : '';
+	if (body.length > LEARN_BODY_LIMIT) errors.body = 'This page is too long. Move part of it to a sub-page.';
+	return body;
+};
+
+export type LearnPageInput = {
+	parentId: number | null;
+	title: string;
+	icon: LearnIconName;
+	body: string;
+	sourceUrl: string | null;
+};
+
+export function parseLearnPage(b: Body): Result<LearnPageInput> {
+	const errors: Record<string, string> = {};
+	const parentId = intOrNull(b.parentId);
+	if (b.parentId != null && !parentId) errors.parentId = 'Pick a page to put this under.';
+	const sourceUrl = optionalUrl(b.sourceUrl, errors, 'sourceUrl') || null;
+	return done(
+		{ parentId, title: text(b.title, 160), icon: oneOf(b.icon, LEARN_ICONS) ?? 'page', body: learnBody(b.body, errors), sourceUrl },
+		errors,
+	);
+}
+
+export type LearnPagePatch = {
+	baseVersion: number;
+	title: string | null;
+	icon: LearnIconName | null;
+	body: string | null;
+};
+
+export function parseLearnPatch(b: Body): Result<LearnPagePatch> {
+	const errors: Record<string, string> = {};
+	const baseVersion = intOrNull(b.baseVersion);
+	if (!baseVersion) errors.baseVersion = 'Say which version of the page this change is for.';
+	const icon = b.icon === undefined ? null : oneOf(b.icon, LEARN_ICONS);
+	if (b.icon !== undefined && !icon) errors.icon = 'Pick an icon from the list.';
+	return done(
+		{
+			baseVersion: baseVersion ?? 0,
+			title: b.title === undefined ? null : text(b.title, 160),
+			icon,
+			body: b.body === undefined ? null : learnBody(b.body, errors),
+		},
+		errors,
+	);
 }

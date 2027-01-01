@@ -20,6 +20,16 @@ fn without_room() -> MutexGuard<'static, HashSet<String>> {
     WITHOUT_ROOM.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// A key with a spending cap is charged up front for the longest reply a request allows. When it
+/// can't cover that, a shorter one may still fit; below this a reply is too short to work with.
+const SHORTEST_USEFUL_REPLY: u64 = 4_096;
+
+fn shorter_reply(body: &serde_json::Value) -> Option<(&'static str, u64)> {
+    let name = ["max_tokens", "max_completion_tokens"].into_iter().find(|name| body.get(name).is_some())?;
+    let now = body[name].as_u64()?;
+    (now > SHORTEST_USEFUL_REPLY).then(|| (name, (now / 2).max(SHORTEST_USEFUL_REPLY)))
+}
+
 fn refuses_the_limit(status: reqwest::StatusCode, text: &str) -> bool {
     matches!(status.as_u16(), 400 | 422) && ["max_tokens", "max_completion_tokens"].iter().any(|name| text.contains(name))
 }
@@ -225,7 +235,7 @@ async fn fetch_model_list(client: &reqwest::Client, url: &str, api_key: &str, ex
 #[async_trait]
 impl LlmProvider for OpenAiProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
-        let body = self.build_body(&request, true);
+        let mut body = self.build_body(&request, true);
 
         let url = format!("{}{}/chat/completions", self.base_url, self.path_prefix);
         let service = format!("{url} {}", self.model);
@@ -249,9 +259,16 @@ impl LlmProvider for OpenAiProvider {
                 without_room().insert(service.clone());
                 continue;
             }
-            if has_room && status == reqwest::StatusCode::PAYMENT_REQUIRED {
-                has_room = false;
-                continue;
+            if status == reqwest::StatusCode::PAYMENT_REQUIRED {
+                if has_room {
+                    has_room = false;
+                    continue;
+                }
+                if let Some((name, shorter)) = shorter_reply(&body) {
+                    tracing::info!(model = %self.model, max_tokens = shorter, "the key can't cover this request: asking for a shorter reply");
+                    body[name] = json!(shorter);
+                    continue;
+                }
             }
             return Err(LlmError::ProviderError(format!("{} returned {status}: {text}", self.error_name)));
         };

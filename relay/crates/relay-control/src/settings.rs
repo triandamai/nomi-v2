@@ -222,21 +222,13 @@ fn merge_runtime(given: Option<FunctionsRuntime>, stored: Option<FunctionsRuntim
     Some(FunctionsRuntime { url, secret })
 }
 
-fn quoted(identifier: &str) -> String {
-    format!("\"{}\"", identifier.replace('"', "\"\""))
-}
-
-fn literal(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
-/// Writes PostgREST's secret and claim key onto its role in this database, and the schemas it
-/// serves, then asks it to reload.
+/// Gives PostgREST its secret and claim key in this database, and the schemas it serves, then
+/// asks it to reload.
 pub(crate) async fn point_postgrest(pool: &PgPool, settings: &Settings, role: &str) -> Result<(), RelayError> {
-    let database: String = sqlx::query_scalar("SELECT current_database()").fetch_one(pool).await?;
-    let target = format!("ALTER ROLE {} IN DATABASE {}", quoted(role), quoted(&database));
-    sqlx::query(&format!("{target} SET pgrst.jwt_secret = {}", literal(&settings.postgrest_jwt_secret))).execute(pool).await?;
-    sqlx::query(&format!("{target} SET pgrst.jwt_role_claim_key = {}", literal(ROLE_CLAIM_KEY))).execute(pool).await?;
+    let told = [("pgrst.jwt_secret", Some(settings.postgrest_jwt_secret.as_str())), ("pgrst.jwt_role_claim_key", Some(ROLE_CLAIM_KEY))];
+    let mut tx = pool.begin().await?;
+    postgrest::tell(&mut tx, role, &told).await?;
+    tx.commit().await?;
     postgrest::refresh_schemas(pool, role).await
 }
 

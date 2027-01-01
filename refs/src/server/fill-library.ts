@@ -1,5 +1,6 @@
 import { sql } from './db';
 import { checkRef, saveDesign, type PlainRef } from './import-refs';
+import { importFolders, type FolderRow } from './folders';
 import { importLevels, type Level } from './levels';
 import { importNotes, type SavedNote } from './notes';
 import { pictureStore } from './pictures';
@@ -24,6 +25,7 @@ const DESIGN: Shape = {
 const LOOK: Shape = { tag: 'text', palette: 'texts' };
 const NOTE: Shape = { id: 'text', readable: 'text', uses: 'texts', note: 'text' };
 const LEVEL: Shape = { id: 'text', level: 'whole number', look: 'text' };
+const FOLDER: Shape = { id: 'text', folder: 'text' };
 
 type Look = Pick<PreparedPicture, 'tag' | 'palette'>;
 
@@ -61,4 +63,5 @@ export const PARTS: Record<string, (request: Request) => Promise<object>> = {
 	designs: takeDesign,
 	notes: async (request) => importNotes(sql(), readRows<SavedNote>(parse(await request.text(), 'notes'), NOTE)),
 	levels: async (request) => importLevels(sql(), readRows<Level>(parse(await request.text(), 'levels'), LEVEL)),
+	folders: async (request) => importFolders(sql(), readRows<FolderRow>(parse(await request.text(), 'folders'), FOLDER)),
 };

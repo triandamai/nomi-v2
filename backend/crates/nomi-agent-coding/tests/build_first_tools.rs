@@ -450,6 +450,7 @@ async fn iris_looks_again_at_what_koda_made_of_a_first_version_and_then_lets_it_
     assert!(build.says_ready(turn, &later).await.unwrap_err().contains("grafik kosong"));
     let shown = format!("{:?}", later.received_requests.lock().unwrap()[0].messages);
     assert!(shown.contains("You looked before and said") && shown.contains("harga tidak terbaca"), "{shown}");
+    assert!(shown.find("first_glance") < shown.find("You looked before"), "she looks with fresh eyes first: {shown}");
 
     let posted = build.says_ready(turn, &later).await.unwrap();
     assert!(problems_of(&posted).is_empty());
@@ -458,6 +459,26 @@ async fn iris_looks_again_at_what_koda_made_of_a_first_version_and_then_lets_it_
     assert!(!format!("{:?}", asked[0].messages).contains("You looked before"));
     let pictures: Vec<&str> = asked[0].messages[0].content.iter().filter_map(|block| if let Said::Media { name, .. } = block { Some(name.as_str()) } else { None }).collect();
     assert_eq!(pictures, ["/menu on a phone", "/menu on a computer", "/menu with something chosen on a phone", "/laporan on a phone", "/laporan on a computer"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_hears_what_to_take_away_but_a_ready_app_is_not_held_back_for_it(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(app(vec![]), 2)).await;
+    let turn = build.asks("Bikin layar jadwal barbershop").await;
+    let verdict = |state: &str, fixes: serde_json::Value| {
+        json!({
+            "verdict": state, "first_glance": "A barbershop schedule", "remove_one": "The word Kosong in every free slot",
+            "biggest_problem": fixes[0]["problem"], "top_fixes": fixes, "whats_working": ["Clear chairs"], "could_not_check": []
+        })
+        .to_string()
+    };
+    let fix = json!([{ "number": 1, "target": "Schedule, 390x844", "problem": "The fourth chair is cut off", "fix": "Stack the chairs" }]);
+    let refused = build.says_ready(turn, &says(&verdict("not_ready", fix))).await.unwrap_err();
+    assert!(refused.contains("The fourth chair is cut off"), "{refused}");
+    assert!(refused.contains("Take away: The word Kosong in every free slot"), "{refused}");
+
+    let posted = build.says_ready(turn, &says(&verdict("ready", json!([])))).await.unwrap();
+    assert!(problems_of(&posted).is_empty());
 }
 
 #[sqlx::test(migrations = "../../migrations")]

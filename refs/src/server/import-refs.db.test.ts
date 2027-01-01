@@ -61,8 +61,8 @@ suite('importRefs', () => {
 	});
 
 	it.each([
-		['an unknown category', { styles: ['shiny'] }, '"shiny" is not a style'],
-		['no style', { styles: [] }, 'needs at least one style'],
+		['an unknown category', { styles: ['shiny'] }, '"shiny" is not a detail'],
+		['no detail', { styles: [] }, 'needs at least one detail'],
 		['a link that is not a web address', { sourceUrl: 'javascript:alert(1)' }, 'not a web address'],
 		['a repeated id', { id: 'r448' }, 'more than once'],
 	])('stops before changing anything on %s', async (_, change, problem) => {

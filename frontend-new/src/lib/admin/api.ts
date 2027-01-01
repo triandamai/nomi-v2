@@ -461,6 +461,20 @@ export type SharedDevRelayStatus = {
 	updated_at: string | null;
 };
 
+export type SharedProductionRelayStatus = {
+	google_configured: boolean;
+	database_configured: boolean;
+	images_configured: boolean;
+	can_provision: boolean;
+	state: 'not_provisioned' | 'creating' | 'ready' | 'failed';
+	url: string | null;
+	version: string | null;
+	step: string | null;
+	error: string | null;
+	updated_at: string | null;
+	projects: number;
+};
+
 export type ShipyardBuilderStatus = {
 	configured: boolean;
 	shipyard_available: boolean;

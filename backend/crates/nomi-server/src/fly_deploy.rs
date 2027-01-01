@@ -611,16 +611,7 @@ pub async fn execute_publish_job(job: FlyPublishJob) {
     .await;
 
     if updated.is_ok_and(|r| r.rows_affected() == 1) {
-        if let Some(shipyard) = job.shipyard.as_ref() {
-            crate::relay_backend::refresh_production_origins(
-                &job.pool,
-                &job.http,
-                shipyard,
-                &job.signing_key,
-                job.project_id,
-            )
-            .await;
-        }
+        crate::relay_backend::refresh_production_origins(&job.pool, &job.http, &job.signing_key, job.project_id).await;
         announce_publish_outcome(
             &job.pool,
             job.project_id,

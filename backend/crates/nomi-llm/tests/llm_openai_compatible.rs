@@ -273,3 +273,39 @@ async fn a_key_out_of_budget_even_without_the_extra_room_says_so() {
     assert!(error.to_string().contains("402"), "{error}");
     assert_eq!(server.received_requests().await.unwrap().len(), 2);
 }
+
+async fn ask_for_a_long_reply(server: &MockServer, model: &str, thinking: bool) -> Result<(), nomi_llm::LlmError> {
+    let provider = build_provider(ModelConfig { model_id: model.to_string(), ..compatible(server.uri(), vec![]) }, reqwest::Client::new());
+    let request = LlmRequest { max_tokens: 16_384, enable_reasoning: thinking, ..hello() };
+    collect_stream(provider.complete_stream(request).await?).await.map(|_| ())
+}
+
+#[tokio::test]
+async fn a_long_reply_the_key_cannot_cover_is_asked_for_shorter_until_it_can() {
+    for thinking in [false, true] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(|request: &wiremock::Request| room(request) <= 8_192)
+            .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST")).respond_with(ResponseTemplate::new(402).set_body_string(KEY_BUDGET_TOO_LOW)).with_priority(2).mount(&server).await;
+
+        ask_for_a_long_reply(&server, "long-budget/model", thinking).await.unwrap();
+
+        let sent: Vec<u64> = server.received_requests().await.unwrap().iter().map(room).collect();
+        assert!(sent.ends_with(&[16_384, 8_192]), "thinking {thinking}: {sent:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_key_with_nothing_left_stops_at_the_shortest_useful_reply() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(402).set_body_string(KEY_BUDGET_TOO_LOW)).mount(&server).await;
+
+    let error = ask_for_a_long_reply(&server, "long-empty/model", false).await.unwrap_err();
+
+    assert!(error.to_string().contains("402"), "{error}");
+    assert_eq!(server.received_requests().await.unwrap().iter().map(room).collect::<Vec<_>>(), [16_384 + 8_192, 16_384, 8_192, 4_096]);
+}

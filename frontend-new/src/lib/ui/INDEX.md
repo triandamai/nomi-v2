@@ -24,7 +24,7 @@ Icons move when their button or link is hovered, tapped or reached by keyboard (
 - Card: surface container (`flat`, `panel`, `floating`) with concentric corners. Use StateBanner for empty, loading, error, or offline states. `src/lib/ui/primitives/Card.svelte`
 - Dialog: accessible modal on Desktop/Tablet that becomes a bottom sheet on Mobile. `plain` drops the line under its title, and `acts` puts buttons beside it. Use Popover for lightweight anchored menus. `src/lib/ui/primitives/Dialog.svelte`
 - Popover: anchored floating menu on Desktop/Tablet that becomes a bottom sheet on Mobile; `side="top"` opens it upwards. Use Dialog for confirmations or forms. `src/lib/ui/primitives/Popover.svelte`
-- Toast: persistent `role="status"` live-region status stack. Use StateBanner for inline persistent errors. `src/lib/ui/primitives/Toast.svelte`
+- Toast: short-lived `role="status"` live-region status stack, each with an optional action and a dismiss; `--nv-toast-bottom` lifts it over a composer or dock. Use StateBanner for inline persistent errors. `src/lib/ui/primitives/Toast.svelte`
 - Skeleton: calm loading placeholder (`line`, `card`, `circle`, static under reduced motion). Use StateBanner kind="loading" for full section placeholders. `src/lib/ui/primitives/Skeleton.svelte`
 - Prose: sanitized server-rendered markdown HTML primitive using `--nv-*` tokens, `light-dark(var(--shiki-light), var(--shiki-dark))` code blocks inside `data-nv-scroll`, and responsive tables (`CHAT-03`, `BUILD-01`, `MARKET-04`). Use CodeDiffCard for standalone syntax/diff cards with copy and collapse controls. `src/lib/ui/primitives/Prose.svelte`
 

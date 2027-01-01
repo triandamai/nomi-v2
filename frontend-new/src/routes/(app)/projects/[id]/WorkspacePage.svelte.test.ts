@@ -678,6 +678,31 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(page.getByRole('button', { name: 'Follow Sari Wulandari' })).toBeVisible();
 	});
 
+	it.each([390, 320])('says a turn failed in a short toast above the composer on a %ipx phone, with a way out', async (width) => {
+		await page.viewport(width, 844);
+		setupFetch();
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true, theme: 'light' }) } });
+		await expect.element(page.getByRole('radio', { name: 'Chat' })).toBeVisible();
+
+		chatFeeds.at(-1)!.event({
+			kind: 'TurnFailed',
+			turn_job_id: 't1',
+			error: "I couldn't reply because your AI provider account is out of credits for this request. Add credits or raise the API key's limit with your provider, then send your message again.",
+		});
+
+		const stack = container.querySelector('.nv-toast-stack')!;
+		await expect.element(page.getByText('Out of credits', { exact: true })).toBeVisible();
+		expect(stack.textContent).not.toContain('raise the API key');
+		const dock = container.querySelector('[data-chat-dock]')!;
+		await expect.poll(() => Math.round(dock.getBoundingClientRect().top - stack.getBoundingClientRect().bottom)).toBe(8);
+		expect(stack.getBoundingClientRect().height).toBeLessThanOrEqual(80);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+		await expect.element(page.getByRole('button', { name: 'Choose a model' })).toBeVisible();
+
+		await page.getByRole('button', { name: 'Dismiss' }).click();
+		await expect.element(page.getByText('Out of credits', { exact: true })).not.toBeInTheDocument();
+	});
+
 	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
 		await page.viewport(390, 844);
 		setupFetch();
@@ -1287,6 +1312,37 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		arrive({ secrets: null });
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		expect(preview()).toBe(shown);
+	});
+
+	it('keeps a new project’s open panel, and what is typed in it, while the project reloads', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const person = { user_id: 'u1', name: 'Raka', project_role: 'admin', is_owner: true };
+		const people = { access: 'org', my_role: 'admin', me: 'u1', people: [person] };
+		const base = makeData({ preview: null, liveUrl: null, sandbox: false });
+		const reading = (extras: Promise<object>, id = 'p1') =>
+			({ ...base, people: null, secrets: null, extras, project: { ...base.project, id, version: 0, status: 'building' } }) as unknown as WorkspaceData;
+		const target = mountTarget();
+		const view = await render(WorkspacePage, { target, props: { data: reading(Promise.resolve({ people })) } });
+		await vi.waitFor(() => expect(target.textContent).toContain('Team & Access'));
+		[...target.querySelectorAll<HTMLButtonElement>('button')].find((one) => one.textContent?.includes('Team & Access'))!.click();
+		const email = () => target.querySelector<HTMLInputElement>('input[type="email"]');
+		await vi.waitFor(() => expect(email()).not.toBeNull());
+		const typing = email()!;
+		typing.value = 'budi@kopi.id';
+		typing.dispatchEvent(new Event('input', { bubbles: true }));
+
+		let arrive!: (extras: object) => void;
+		await view.rerender({ data: reading(new Promise((resolve) => (arrive = resolve))) });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(email()).toBe(typing);
+		arrive({ people: { ...people, access: 'members' } });
+		await vi.waitFor(() => expect(target.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain('Only people added'));
+		expect(email()).toBe(typing);
+		expect(typing.value).toBe('budi@kopi.id');
+
+		await view.rerender({ data: reading(new Promise(() => {}), 'p2') });
+		await vi.waitFor(() => expect(email()).toBeNull());
 	});
 
 	it('shows retry instead of Open it on a computer when the sandbox is cooling down on a phone and retries with retry=true', async () => {

@@ -583,6 +583,45 @@ async fn the_first_publish_of_a_project_with_its_own_backend_makes_the_productio
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_stopped_by_its_backend_is_in_the_list_of_deployments(pool: PgPool) {
+    let shipyard = MockServer::start().await;
+    mount_shipyard(&shipyard).await;
+    let router = build_router(test_state(pool.clone(), Some(&shipyard)));
+    let token = register(router.clone(), "stopped@deploy.test").await;
+    let (project_id, _) = project_with_files(router.clone(), &token).await;
+    sqlx::query("UPDATE projects SET backend = 'relay' WHERE id = $1").bind(project_id).execute(&pool).await.unwrap();
+    let key = nomi_test_support::TEST_SETTINGS_KEY;
+    nomi_server::project_relays::begin(&pool, &key, project_id, "dev", "dev-key", "0.1.5").await.unwrap();
+    nomi_server::project_relays::set_url(&pool, project_id, "dev", "https://dev.backend.test").await.unwrap();
+    nomi_server::project_relays::set_state(&pool, project_id, "dev", nomi_server::project_relays::READY, None, None).await.unwrap();
+
+    // This Nomi has no Relay images set, so the production backend can't be made.
+    for tries in 1..=2 {
+        let (status, body) = request(router.clone(), "POST", &format!("/api/projects/{project_id}/deploy/publish"), Some(&token), None).await;
+        assert_eq!((status, &body["preparing"]), (StatusCode::ACCEPTED, &json!(true)), "{body}");
+
+        let mut now = Value::Null;
+        for _ in 0..50 {
+            now = request(router.clone(), "GET", &format!("/api/projects/{project_id}/deploy"), Some(&token), None).await.1;
+            if now["publishes"].as_array().is_some_and(|all| all.len() == tries) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert_eq!(now["publishes"].as_array().unwrap().len(), tries, "{now}");
+        let stopped = &now["publishes"][0];
+        assert_eq!((&stopped["status"], &stopped["environment"], &stopped["can_roll_back"]), (&json!("failed"), &json!("production"), &json!(false)), "{stopped}");
+        assert!(stopped["finished_at"].is_string() && stopped["created_by"].is_string(), "{stopped}");
+        assert_eq!(stopped["failure"]["step"], "backend", "{stopped}");
+        let said = stopped["error"].as_str().unwrap();
+        assert!(said.contains("database and backend") && !said.contains("images"), "plain words for the list: {said}");
+        assert!(stopped["failure"]["tail"][0].as_str().unwrap().starts_with("finding Relay's images: Relay's images aren't set"), "what really happened is in its log: {stopped}");
+    }
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications WHERE kind = 'deploy'").fetch_one(&pool).await.unwrap();
+    assert_eq!(told, 2, "one note for each failure, not two");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn metrics_come_from_shipyard_for_the_asked_range(pool: PgPool) {
     let shipyard = MockServer::start().await;
     mount_shipyard(&shipyard).await;

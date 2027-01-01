@@ -10,7 +10,7 @@ const suite = process.env.REFS_TEST_DATABASE_URL ? describe : describe.skip;
 suite('a reference', () => {
 	let db: TestDb;
 	let personId: number;
-	const edit: RefEdit = { title: 'Kopi Temurun', take: 'The farmer is the hero.', skip: '', kind: 'packaging', styles: ['drawn'], topics: ['coffee'], moves: [], uses: [], subject: 'food', character: 'crafted', readable: '', note: '' };
+	const edit: RefEdit = { title: 'Kopi Temurun', take: 'The farmer is the hero.', skip: '', kind: 'packaging', folder: 'natural', styles: ['drawn'], topics: ['coffee'], moves: [], uses: [], subject: 'food', character: 'crafted', readable: '', note: '' };
 
 	beforeAll(async () => {
 		db = await openTestDb();
@@ -64,7 +64,7 @@ suite('a reference', () => {
 	});
 
 	it('refuses wrong categories and changes nothing', async () => {
-		expect(await refs.saveRef('0001', { ...edit, styles: [] }, personId)).toBe('A design needs at least one style.');
+		expect(await refs.saveRef('0001', { ...edit, styles: [] }, personId)).toBe('A design needs at least one detail.');
 		expect(await refs.saveRef('0001', { ...edit, kind: '' }, personId)).toBe('Choose a type.');
 		expect(await refs.saveRef('0001', { ...edit, moves: ['x'] }, personId)).toContain('"x" is not a way to build');
 		expect(await refs.saveRef('0001', { ...edit, title: ' ' }, personId)).toBe('Give it a title.');

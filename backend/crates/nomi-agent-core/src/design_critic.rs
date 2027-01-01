@@ -51,6 +51,10 @@ pub struct CritiqueVerdict {
     pub verdict: Verdict,
     pub round: u32,
     pub viewports_checked: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_glance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remove_one: Option<String>,
     pub biggest_problem: Option<String>,
     pub top_fixes: Vec<CritiqueFix>,
     pub whats_working: Vec<String>,
@@ -74,6 +78,7 @@ pub struct CritiqueInput<'a> {
     pub page_count: usize,
     pub taste_analysis: Option<&'a str>,
     pub design_system: Option<&'a str>,
+    pub design_feedback: Option<&'a str>,
     pub screenshots: Vec<Screenshot>,
     pub missing_checks: Vec<String>,
     pub previous_round: Option<&'a CritiqueVerdict>,
@@ -83,6 +88,10 @@ pub struct CritiqueInput<'a> {
 #[derive(Deserialize)]
 struct RawVerdict {
     verdict: Verdict,
+    #[serde(default)]
+    first_glance: Option<String>,
+    #[serde(default)]
+    remove_one: Option<String>,
     #[serde(default)]
     biggest_problem: Option<String>,
     #[serde(default)]
@@ -146,6 +155,8 @@ pub fn fail_closed_without_screenshots(round: u32, extra_missing: &[String]) -> 
         verdict: Verdict::NotReady,
         round,
         viewports_checked: Vec::new(),
+        first_glance: None,
+        remove_one: None,
         biggest_problem: Some("No rendered screenshots were captured, so the design could not be verified.".to_string()),
         top_fixes: vec![CritiqueFix {
             number: 1,
@@ -165,6 +176,7 @@ pub fn build_request(input: &CritiqueInput<'_>) -> LlmRequest {
         static_canvas: false,
         is_landing_or_media: input.is_landing_or_media,
         has_approved_design: input.has_approved_design,
+        is_revision: input.design_feedback.is_some(),
         page_count: input.page_count,
         request_text: input.request_text,
     });
@@ -172,7 +184,10 @@ pub fn build_request(input: &CritiqueInput<'_>) -> LlmRequest {
     let checked = viewports_in(&input.screenshots);
     let missing = mandatory_unchecked(&input.screenshots, &input.missing_checks);
     let mut prompt = format!(
-        "Review round: {}\nUser request:\n{}\n\nViewports provided: {}\nKnown unchecked items (must stay in could_not_check):\n- {}",
+        "You are a fresh first-time user seeing this screen cold (review round {}).\n\
+         Step 1: Look at the first screenshot BEFORE reading the brief below and record in `first_glance` what it reads as (app vs website vs TV, who it is for, and what you would click first).\n\
+         Step 2: Read the brief below and check every requirement (met, partly met, or missed), name `remove_one` (one clutter element to cut, or null), and apply the priority rules.\n\n\
+         User request / brief:\n{}\n\nViewports provided: {}\nKnown unchecked items (must stay in could_not_check):\n- {}",
         input.round,
         input.asked.trim(),
         if checked.is_empty() { "none".to_string() } else { checked.join(", ") },
@@ -184,10 +199,10 @@ pub fn build_request(input: &CritiqueInput<'_>) -> LlmRequest {
     if let Some(taste) = input.taste_analysis.filter(|s| !s.trim().is_empty()) {
         prompt.push_str(&format!("\n\n{taste}"));
     }
-    if let Some(prev) = input.previous_round {
-        let prev_json = serde_json::to_string_pretty(prev).unwrap_or_default();
-        prompt.push_str(&format!("\n\nPrevious round verdict (verify fixes and preserve whats_working):\n{prev_json}"));
+    if let Some(feedback) = input.design_feedback.filter(|s| !s.trim().is_empty()) {
+        prompt.push_str(&format!("\n\n{feedback}"));
     }
+    let _ = input.previous_round;
     let labels: Vec<String> = input.screenshots.iter().map(|s| format!("- {} ({})", s.label, s.viewport)).collect();
     prompt.push_str(&format!("\n\nScreenshots attached in order:\n{}", labels.join("\n")));
 
@@ -275,10 +290,14 @@ pub fn parse_verdict(raw: &str, round: u32, viewports_checked: Vec<String>, mand
         dedup_push(&mut could_not_check, item.clone());
     }
 
+    let first_glance = parsed.first_glance.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let remove_one = parsed.remove_one.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     Ok(CritiqueVerdict {
         verdict,
         round,
         viewports_checked,
+        first_glance,
+        remove_one,
         biggest_problem,
         top_fixes,
         whats_working,
@@ -313,6 +332,8 @@ pub async fn critique(provider: &dyn LlmProvider, input: &CritiqueInput<'_>) -> 
                 verdict: Verdict::Ready,
                 round: input.round,
                 viewports_checked: checked,
+                first_glance: None,
+                remove_one: None,
                 biggest_problem: None,
                 top_fixes: Vec::new(),
                 whats_working: Vec::new(),
@@ -327,6 +348,8 @@ pub async fn critique(provider: &dyn LlmProvider, input: &CritiqueInput<'_>) -> 
                 verdict: Verdict::Ready,
                 round: input.round,
                 viewports_checked: checked,
+                first_glance: None,
+                remove_one: None,
                 biggest_problem: None,
                 top_fixes: Vec::new(),
                 whats_working: Vec::new(),
@@ -344,6 +367,8 @@ pub async fn critique(provider: &dyn LlmProvider, input: &CritiqueInput<'_>) -> 
                 verdict: Verdict::Ready,
                 round: input.round,
                 viewports_checked: checked,
+                first_glance: None,
+                remove_one: None,
                 biggest_problem: None,
                 top_fixes: Vec::new(),
                 whats_working: Vec::new(),
@@ -363,8 +388,14 @@ pub fn format_for_maker(verdict: &CritiqueVerdict) -> String {
         verdict.round,
         if verdict.viewports_checked.is_empty() { "none".to_string() } else { verdict.viewports_checked.join(", ") }
     );
+    if let Some(glance) = &verdict.first_glance {
+        out.push_str(&format!("\nFirst glance: {glance}"));
+    }
     if let Some(biggest) = &verdict.biggest_problem {
         out.push_str(&format!("\nBiggest problem: {biggest}"));
+    }
+    if let Some(remove) = &verdict.remove_one {
+        out.push_str(&format!("\nRemove one: {remove}"));
     }
     if !verdict.top_fixes.is_empty() {
         out.push_str("\nTop fixes:");
@@ -429,6 +460,7 @@ mod tests {
             page_count: 1,
             taste_analysis: Some("## TASTE-ANALYSIS.md\nProportion: airy"),
             design_system: Some("## DESIGN-SYSTEM.md\nSwatches: #141414"),
+            design_feedback: Some("## DESIGN-FEEDBACK.md (user critique for this session)\nLOCKED (do not regress):\n- Header layout"),
             screenshots: sample_shots(),
             missing_checks: vec!["Dark mode".into()],
             previous_round: None,
@@ -438,6 +470,11 @@ mod tests {
         assert!(req.tools.is_empty(), "critic cannot hold edit or code-reading tools");
         let sys = req.system.unwrap();
         assert!(sys.contains("# Layout") && sys.contains("# Art Direction & Visual Restraint") && sys.contains("# Design System Standard") && sys.contains("# Product Showcase"));
+        assert!(sys.contains("# Post-Design Feedback Mental Model"));
+        let ContentBlock::Text { text } = &req.messages[0].content[0] else {
+            panic!("expected prompt text block");
+        };
+        assert!(text.contains("DESIGN-FEEDBACK.md") && text.contains("Header layout"));
         assert_eq!(req.messages[0].content.len(), 3, "prompt text + 2 screenshots");
     }
 
@@ -487,5 +524,48 @@ mod tests {
         assert!(verdict.biggest_problem.is_none());
         assert!(verdict.top_fixes.is_empty());
         assert!(verdict.could_not_check.iter().any(|c| c == "Dark mode"));
+    }
+
+    #[test]
+    fn fresh_first_user_critic_parses_first_glance_and_remove_one_and_never_leaks_previous_round() {
+        let prev = CritiqueVerdict {
+            verdict: Verdict::NotReady,
+            round: 1,
+            viewports_checked: vec![DESKTOP_VIEWPORT.into()],
+            first_glance: Some("Reads as a cluttered marketing page".into()),
+            remove_one: Some("Redundant eyebrow badge".into()),
+            biggest_problem: Some("Old round 1 complaint".into()),
+            top_fixes: Vec::new(),
+            whats_working: Vec::new(),
+            could_not_check: Vec::new(),
+        };
+        let input = CritiqueInput {
+            asked: "App catatan harian di desktop",
+            audience: Audience::Koda,
+            request_text: "App catatan harian di desktop",
+            is_landing_or_media: false,
+            has_approved_design: false,
+            page_count: 1,
+            taste_analysis: None,
+            design_system: None,
+            design_feedback: None,
+            screenshots: sample_shots(),
+            missing_checks: Vec::new(),
+            previous_round: Some(&prev),
+            round: 2,
+        };
+        let req = build_request(&input);
+        let ContentBlock::Text { text } = &req.messages[0].content[0] else {
+            panic!("expected text prompt");
+        };
+        assert!(!text.contains("Old round 1 complaint"), "fresh reviewer must not inherit prior reviewer bias: {text}");
+        assert!(text.contains("fresh first-time user"), "must frame critic as a fresh first-time user: {text}");
+
+        let raw = r#"{"verdict":"ready","first_glance":"Desktop note-taking app with sidebar and editor; I would click New Note.","remove_one":"Duplicate word count badge in footer","biggest_problem":null,"top_fixes":[],"whats_working":["Clear desktop workspace"],"could_not_check":[]}"#;
+        let parsed = parse_verdict(raw, 2, vec![DESKTOP_VIEWPORT.into()], &[]).unwrap();
+        assert_eq!(parsed.first_glance.as_deref(), Some("Desktop note-taking app with sidebar and editor; I would click New Note."));
+        assert_eq!(parsed.remove_one.as_deref(), Some("Duplicate word count badge in footer"));
+        let formatted = format_for_maker(&parsed);
+        assert!(formatted.contains("First glance:") && formatted.contains("Remove one:"));
     }
 }

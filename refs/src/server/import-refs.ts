@@ -7,7 +7,7 @@ import { WrongRow } from './wrong-row.ts';
 
 const AT_ONCE = 6;
 
-export type BundleRef = Omit<RefLabels, 'uses'> & {
+export type BundleRef = Omit<RefLabels, 'uses' | 'folder'> & {
 	id: string;
 	title: string;
 	maker: string;

@@ -179,6 +179,9 @@ fn clean(subdomain: &str) -> Result<String, ApiError> {
     if raw.contains('.') {
         return Err((StatusCode::BAD_REQUEST, "a name can't contain dots".to_string()));
     }
+    if crate::share_door::is_share_label(&raw) {
+        return Err((StatusCode::BAD_REQUEST, "this name is kept for shared previews".to_string()));
+    }
     let name = apply_domain_suffix(&raw);
     if name.len() < 3 || name.len() > NAME_MAX {
         return Err((StatusCode::BAD_REQUEST, format!("a name is 3 to {NAME_MAX} characters")));
@@ -361,6 +364,14 @@ mod tests {
         assert_eq!(pending_hostname(Some("todo.nomi.app"), Some("nomi.app")), None, "already there");
         assert_eq!(pending_hostname(Some("todo.apps.old.dev"), None), None, "no base domain set");
         assert_eq!(pending_hostname(None, Some("nomi.app")), None, "not published yet");
+    }
+
+    #[test]
+    fn an_app_cannot_take_a_shared_links_name() {
+        let token = "0123456789abcdef0123456789abcdef";
+        assert!(clean(&format!("dev-{token}")).is_err());
+        assert!(clean(&format!("dev-{token}-staging")).is_err());
+        assert!(clean("dev-tools").is_ok());
     }
 
     #[test]
