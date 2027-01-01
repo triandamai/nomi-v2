@@ -65,6 +65,7 @@ describe('cf-app-router fetch handler', () => {
 		assert.equal(res.status, 200);
 		const body = await res.json();
 		assert.deepEqual(body, { status: 'ok', base_domain: 'nomiapp.wb.id' });
+		assert.equal(res.headers.get('x-nomi-router-previews'), '1');
 	});
 
 	it('dispatches <slug>.<base_domain> requests to the matching User Worker', async () => {
