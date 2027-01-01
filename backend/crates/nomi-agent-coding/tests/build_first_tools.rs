@@ -462,6 +462,26 @@ async fn iris_looks_again_at_what_koda_made_of_a_first_version_and_then_lets_it_
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn koda_hears_what_to_take_away_but_a_ready_app_is_not_held_back_for_it(pool: PgPool) {
+    let (build, _) = Build::opening(&pool, std::iter::repeat_n(app(vec![]), 2)).await;
+    let turn = build.asks("Bikin layar jadwal barbershop").await;
+    let verdict = |state: &str, fixes: serde_json::Value| {
+        json!({
+            "verdict": state, "first_glance": "A barbershop schedule", "remove_one": "The word Kosong in every free slot",
+            "biggest_problem": fixes[0]["problem"], "top_fixes": fixes, "whats_working": ["Clear chairs"], "could_not_check": []
+        })
+        .to_string()
+    };
+    let fix = json!([{ "number": 1, "target": "Schedule, 390x844", "problem": "The fourth chair is cut off", "fix": "Stack the chairs" }]);
+    let refused = build.says_ready(turn, &says(&verdict("not_ready", fix))).await.unwrap_err();
+    assert!(refused.contains("The fourth chair is cut off"), "{refused}");
+    assert!(refused.contains("Take away: The word Kosong in every free slot"), "{refused}");
+
+    let posted = build.says_ready(turn, &says(&verdict("ready", json!([])))).await.unwrap();
+    assert!(problems_of(&posted).is_empty());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn iris_looks_once_when_nothing_is_left_to_say_or_it_is_a_later_version(pool: PgPool) {
     let (build, _) = Build::opening(&pool, std::iter::repeat_n(app(vec![]), 4)).await;
     let turn = build.asks("Bikin web kasir buat warung kopi").await;

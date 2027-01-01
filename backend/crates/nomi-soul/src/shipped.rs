@@ -129,6 +129,7 @@ const SHIPPED_BEFORE_RECORDS: &[(&str, &[&str])] = &[
         "657ff4d8771aad4ad841e2859d1d7493d6f556592b8a2970c8401f5ef2990324",
         "c2252aac516f1e965de55d47e20706e544ad85caf66033fdb8cb4003a98c036e",
         "12bec31c1b04919e0904b14df01f1b799382cd7a33259770a553b7d868f59e31",
+        "5d4ffca19628f295e044ee902121a50bd5a31c0dc42e409d313b5d9db56ff688",
     ]),
     ("core/finish-the-task", &[
         "16613547b4e10f9333e10e6b900b381886a13d6fa7902f523f394a780cc4a12f",

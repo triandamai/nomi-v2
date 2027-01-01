@@ -74,6 +74,9 @@ fn findings_from_verdict(verdict: &CritiqueVerdict) -> Vec<String> {
             lines.push(biggest.clone());
         }
     }
+    if let Some(remove) = &verdict.remove_one {
+        lines.push(format!("Take away: {remove}"));
+    }
     if !verdict.whats_working.is_empty() {
         lines.push(format!("Keep working: {}", verdict.whats_working.join("; ")));
     }
