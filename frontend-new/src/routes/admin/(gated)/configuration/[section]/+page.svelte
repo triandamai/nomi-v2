@@ -42,6 +42,15 @@
 				: { ok: false as const, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
 			: null;
 
+	const partFeedback = (section: string, part: string) => {
+		const saved = form?.action !== 'save' ? undefined : form.ok ? (form.data as { part?: string }).part : 'part' in form ? form.part : undefined;
+		return saved === part ? saveFeedback(section) : null;
+	};
+	const databaseParts = [
+		{ name: 'dev', title: m.admin_app_databases_dev(), description: m.admin_app_databases_dev_desc() },
+		{ name: 'prod', title: m.admin_app_databases_prod(), description: m.admin_app_databases_prod_desc() },
+	];
+
 	const testFeedback = (section: string) => {
 		if (!mine('test', section)) return null;
 		if (form?.ok) {
@@ -173,13 +182,16 @@
 					{#if data.appOperations}
 						<AppOperationsPanel operations={data.appOperations} canManage={data.canManage} {form} />
 					{/if}
-				{:else}
-					<GenericConfigSection
-						section={data.section}
-						canManage={data.canManage}
-						feedback={saveFeedback(data.section.name)}
-						testFeedback={testFeedback(data.section.name)}
-					/>
+				{:else if data.section.name === 'sumopod'}
+					{#each databaseParts as part (part.name)}
+						<GenericConfigSection
+							section={{ ...data.section, fields: data.section.fields.filter((field) => field.name.startsWith(`${part.name}_`)) }}
+							{part}
+							canManage={data.canManage}
+							feedback={partFeedback(data.section.name, part.name)}
+							testFeedback={null}
+						/>
+					{/each}
 					{#if data.appDatabases}
 						<AppDatabasesPanel
 							databases={data.appDatabases}
@@ -188,6 +200,13 @@
 							{form}
 						/>
 					{/if}
+				{:else}
+					<GenericConfigSection
+						section={data.section}
+						canManage={data.canManage}
+						feedback={saveFeedback(data.section.name)}
+						testFeedback={testFeedback(data.section.name)}
+					/>
 				{/if}
 			{/key}
 		</div>

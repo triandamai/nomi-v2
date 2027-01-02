@@ -98,7 +98,7 @@ pub(crate) async fn answering(url: &str) -> Option<String> {
     row.try_get(0).ok()
 }
 
-/// The shared development server as Admin (or the environment) has it.
+/// The shared servers, development's and production's, as Admin (or the environment) has it.
 pub(crate) async fn shared_server(pool: &PgPool, settings_key: &[u8; 32]) -> Result<config::Section, sqlx::Error> {
     Ok(config::load(pool, Some(settings_key), &config::SUMOPOD).await?.with_env(|name| std::env::var(name).ok()))
 }
@@ -131,14 +131,14 @@ pub async fn register(
         tracing::error!(error = %e, "couldn't read the shared development database");
         (StatusCode::INTERNAL_SERVER_ERROR, "couldn't read the configuration".to_string())
     })?;
-    let shared: Vec<String> = ["dev_transaction_pooler_url", "dev_direct_url"]
+    let shared: Vec<String> = ["dev_transaction_pooler_url", "dev_direct_url", "prod_transaction_pooler_url", "prod_direct_url"]
         .iter()
         .filter_map(|field| Some(fingerprint(&checked(&shared.get(field)?)?)))
         .collect();
     let fingerprints = [fingerprint(&direct), fingerprint(&pooler)];
     let workspaces = [&pooler, &direct].into_iter().any(crate::workspace_database::is_workspaces);
     if workspaces || fingerprints.iter().any(|one| shared.contains(one)) {
-        return Err((StatusCode::CONFLICT, "that's the shared development database; each app needs one of its own".to_string()));
+        return Err((StatusCode::CONFLICT, "that's the shared database itself; each app needs one of its own".to_string()));
     }
     let (by_pooler, by_direct) = tokio::join!(answering(pooler.as_str()), answering(direct.as_str()));
     match (by_pooler, by_direct) {
