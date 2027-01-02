@@ -385,6 +385,9 @@ impl LlmProvider for GeminiProvider {
 
                 let data: serde_json::Value = serde_json::from_str(&event.data)
                     .map_err(|e| LlmError::ParseError(format!("invalid stream chunk json: {e}")))?;
+                if let Some(error) = LlmError::inside_a_reply("gemini", &data) {
+                    Err(error)?;
+                }
 
                 if let Some(usage) = data.get("usageMetadata") {
                     input_tokens = usage.get("promptTokenCount").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
