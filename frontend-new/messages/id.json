@@ -1095,7 +1095,7 @@
 	"admin_models_picture_test": "Tes gambar dengan {model}",
 	"admin_models_picture_reads": "Model ini melihat gambar tesnya.",
 	"admin_models_picture_cannot_read": "Model ini menjawab, tapi tidak melihat gambarnya. Seharusnya ia menyebut hijau, hitam, dan kuning.",
-	"admin_models_picture_no_answer": "Model ini tidak menjawab apa-apa, jadi belum ketahuan apakah gambarnya terlihat. Model yang hanya membuat gambar atau video tidak bisa melakukannya. Coba lagi, atau pilih model lain.",
+	"admin_models_picture_no_answer": "Model ini tidak menjawab apa-apa, jadi belum ketahuan apakah gambarnya terlihat. Coba lagi, atau pilih model lain.",
 	"admin_models_picture_connection": "Koneksi model ini tidak bisa mengirim gambar. Tambahkan modelnya lewat penyedia lain.",
 	"admin_models_picture_failed": "Tesnya tidak selesai",
 	"admin_model_role_design": "Desain Sora",
