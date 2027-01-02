@@ -74,7 +74,7 @@ impl McpOps for ConnectedLibrary {
         McpListing::default()
     }
     async fn call(&self, _: Uuid, _: &str, _: &str, _: Value) -> Result<String, String> {
-        Ok(String::new())
+        Ok("designs from the library".into())
     }
     fn has_references(&self) -> bool {
         true
@@ -261,6 +261,23 @@ async fn koda_is_handed_designs_when_the_library_is_connected_too(pool: PgPool) 
     app.koda = app.koda.with_mcp_ops(Arc::new(ConnectedLibrary));
     let named = app.is_named().await;
     assert!(named.display_text.contains("### A") && !named.media.is_empty(), "{}", named.display_text);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_searches_the_library_for_the_first_version_only_when_he_was_handed_no_designs(pool: PgPool) {
+    let mut app = App::new(&pool, library_by_style()).await;
+    app.koda = app.koda.with_mcp_ops(Arc::new(ConnectedLibrary));
+    let found = "designs from the library";
+    let asks = |server: &'static str| json!({ "server": server, "tool": "search_refs", "arguments": { "folder": "bold" } });
+    assert_eq!(app.uses("use_connected_tool", asks("sora-refs")).await.display_text, found);
+
+    app.is_named().await;
+    let told = app.uses("use_connected_tool", asks("sora-refs")).await;
+    assert!(told.display_text.contains("already have") && told.media.is_empty(), "{}", told.display_text);
+    assert_eq!(app.uses("use_connected_tool", asks("notion")).await.display_text, found, "only the design library is settled");
+
+    app.is_built().await;
+    assert_eq!(app.uses("use_connected_tool", asks("sora-refs")).await.display_text, found, "a later wish can need other designs");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

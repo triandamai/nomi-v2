@@ -311,6 +311,15 @@ impl CodingAgent {
         Ok(ToolOutcome::text(format!("{said}\n\n{}", designs::pictures_follow(letters.into_iter()))).with_media(pictures))
     }
 
+    async fn use_connected_tool(&self, db: &mut Db, ctx: &ToolContext<'_>, input: &Value) -> Result<ToolOutcome, String> {
+        let conn = db.conn().await.map_err(|e| e.to_string())?;
+        if let Some(told) = designs::in_hand(&mut **conn, ctx.session_id, input).await.map_err(|e| e.to_string())? {
+            return Ok(ToolOutcome::text(told));
+        }
+        db.rest();
+        call_connected_tool(self.mcp.as_ref(), ctx.user_id, input).await
+    }
+
     /// Publishing (`publish_project`) through the server's Shipyard access.
     pub fn with_project_ops(mut self, project_ops: SharedProjectOps) -> Self {
         self.project_ops = project_ops;
@@ -381,8 +390,7 @@ impl SubAgent for CodingAgent {
             return Some(self.name_project_and_show_designs(db, ctx, input).await);
         }
         if name == USE_CONNECTED_TOOL_NAME {
-            db.rest();
-            return Some(call_connected_tool(self.mcp.as_ref(), ctx.user_id, input).await);
+            return Some(self.use_connected_tool(db, ctx, input).await);
         }
         if RELAY_TOOL_NAMES.contains(&name) || OWN_PROJECT_TOOL_NAMES.contains(&name) || name == "read_guide" || name == LIST_PROJECT_MEDIA_TOOL_NAME {
             return None;
@@ -435,7 +443,10 @@ impl SubAgent for CodingAgent {
             return session_feedback::save(&mut **conn, session_id, CODING_AGENT_TYPE, &input).await.map(ToolOutcome::text);
         }
         if name == USE_CONNECTED_TOOL_NAME {
-            return call_connected_tool(self.mcp.as_ref(), user_id, &input).await;
+            return match designs::in_hand(&mut **conn, session_id, &input).await.map_err(|e| e.to_string())? {
+                Some(told) => Ok(ToolOutcome::text(told)),
+                None => call_connected_tool(self.mcp.as_ref(), user_id, &input).await,
+            };
         }
         let writer = Writer { session_id, agent_session_id, agent_type: CODING_AGENT_TYPE };
         seat::may_use(&mut **conn, &writer, name, &input).await?;

@@ -520,6 +520,7 @@ pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for th
 pub const DESIGNS_TO_LEARN_FROM: &str = "Real designs of apps like this one. They are examples, not a part of this app: never copy a name, a logo, a text \
      or a picture from them. What the person asked for wins over every design. When you call build_ready, say in learned_from which one you took the look from.";
 pub const DESIGN_PICTURES_FOLLOW: &str = "Their pictures follow, in this order: {letters}.";
+pub const DESIGNS_ARE_IN_HAND: &str = "You already have the designs for this app, picked from this library when you named it. Build the first version from them. You can search again once it is ready.";
 pub const DESIGN_NEEDS_OWN_PICTURES: &str = "This app has no pictures of its own yet. make_pictures can make them.";
 pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
 pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
