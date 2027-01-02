@@ -554,9 +554,9 @@ export const USER_STORIES = {
 	index: 'docs/ux/INDEX.md',
 	total: 55,
 	byStatus: [
-		{ status: 'proposed', count: 12, meaning: 'Story and acceptance agreed; no design yet.' },
+		{ status: 'proposed', count: 11, meaning: 'Story and acceptance agreed; no design yet.' },
 		{ status: 'designed', count: 10, meaning: 'Works in /redesign with happy path, states, viewports and $lib/ui blocks written down; missing states are named.' },
-		{ status: 'building', count: 8, meaning: 'Production route moving to $lib/ui; every state designed and the PR linked.' },
+		{ status: 'building', count: 9, meaning: 'Production route moving to $lib/ui; every state designed and the PR linked.' },
 		{ status: 'shipped', count: 25, meaning: 'Production route renders with $lib/ui, has a Playwright e2e, every box ticked.' },
 		{ status: 'deprecated', count: 0, meaning: 'Replaced by another story.' },
 	],

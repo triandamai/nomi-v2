@@ -45,6 +45,10 @@ const LIVE_URL: &str = "(SELECT pp.url FROM project_publishes pp \
      WHERE pp.project_id = p.id AND pp.environment = 'production' AND pp.status = 'succeeded' AND pp.url IS NOT NULL \
      ORDER BY (pp.url NOT LIKE '%-relay.%' AND pp.url NOT LIKE '%.relay.%' AND pp.url NOT LIKE '%/rest%') DESC, pp.created_at DESC LIMIT 1)";
 
+/// The project has an app somewhere: on Shipyard, or on a host Nomi publishes to itself.
+pub(crate) const ON_A_HOST: &str =
+    "(p.shipyard_app IS NOT NULL OR p.cloud_run_service IS NOT NULL OR p.fly_app_name IS NOT NULL OR p.cf_script_name IS NOT NULL)";
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct ShowcaseApp {
     pub id: Uuid,
@@ -54,6 +58,11 @@ pub struct ShowcaseApp {
     pub stack: String,
     /// The team that built it; left out for a personal workspace, which would name the person.
     pub team: Option<String>,
+    pub category: String,
+    /// The first picture its owners uploaded.
+    pub thumbnail: Option<String>,
+    /// Whether its owners offer it as a starting point for others.
+    pub remixable: bool,
     pub showcased_at: DateTime<Utc>,
 }
 
@@ -62,14 +71,16 @@ pub struct ShowcaseApp {
 /// from before `showcase_url` fall back to their publish record, which could name another app).
 pub async fn list(State(state): State<AppState>) -> Result<Json<Vec<ShowcaseApp>>, ApiError> {
     let apps: Vec<ShowcaseApp> = sqlx::query_as(&format!(
-        "SELECT id, name, blurb, url, stack, team, showcased_at FROM ( \
+        "SELECT id, name, blurb, url, stack, team, category, thumbnail, remixable, showcased_at FROM ( \
              SELECT DISTINCT ON (url) * FROM ( \
-                 SELECT p.id, p.name, p.showcase_blurb AS blurb, \
+                 SELECT p.id, COALESCE(NULLIF(btrim(p.showcase_name), ''), p.name) AS name, \
+                        COALESCE(p.showcase_blurb, p.showcase_subtitle) AS blurb, p.showcase_category AS category, \
+                        p.showcase_screenshots->0->>'url' AS thumbnail, p.showcase_remixable AS remixable, \
                         COALESCE(NULLIF(CASE WHEN p.showcase_url LIKE '%-relay.%' OR p.showcase_url LIKE '%.relay.%' OR p.showcase_url LIKE '%/rest%' OR p.showcase_url LIKE '%-backend.%' THEN NULL ELSE p.showcase_url END, ''), {LIVE_URL}) AS url, p.stack, \
                         CASE WHEN o.is_personal THEN NULL ELSE o.name END AS team, \
                         COALESCE(p.showcased_at, p.created_at) AS showcased_at, p.showcase_url IS NOT NULL AS checked \
                  FROM projects p JOIN organizations o ON o.id = p.org_id \
-                 WHERE p.showcase AND p.shipyard_app IS NOT NULL \
+                 WHERE p.showcase AND {ON_A_HOST} \
              ) candidates WHERE url IS NOT NULL ORDER BY url, checked DESC, showcased_at \
          ) shown ORDER BY showcased_at DESC LIMIT {PAGE_SIZE}"
     ))
@@ -153,7 +164,7 @@ async fn read(state: &AppState, project_id: Uuid, user_id: Uuid, can_edit: bool)
         serde_json::Value,
     ) = sqlx::query_as(&format!(
         "SELECT p.showcase, p.showcase_blurb, \
-                CASE WHEN p.shipyard_app IS NULL THEN NULL WHEN p.showcase THEN COALESCE(NULLIF(CASE WHEN p.showcase_url LIKE '%-relay.%' OR p.showcase_url LIKE '%.relay.%' OR p.showcase_url LIKE '%/rest%' OR p.showcase_url LIKE '%-backend.%' THEN NULL ELSE p.showcase_url END, ''), {LIVE_URL}) ELSE {LIVE_URL} END, \
+                CASE WHEN NOT {ON_A_HOST} THEN NULL WHEN p.showcase THEN COALESCE(NULLIF(CASE WHEN p.showcase_url LIKE '%-relay.%' OR p.showcase_url LIKE '%.relay.%' OR p.showcase_url LIKE '%/rest%' OR p.showcase_url LIKE '%-backend.%' THEN NULL ELSE p.showcase_url END, ''), {LIVE_URL}) ELSE {LIVE_URL} END, \
                 p.showcase_remixable, p.name, p.showcase_name, p.showcase_subtitle, \
                 p.showcase_category, p.showcase_description, p.showcase_screenshots \
          FROM projects p WHERE p.id = $1"
@@ -268,7 +279,7 @@ pub async fn put(
 
     let next_remixable = req.remixable.unwrap_or(current.remixable);
 
-    // Turning it on asks Shipyard where the project's own production answers, every time.
+    // Turning it on checks where the project's own production answers, every time.
     let url = if req.showcase {
         if current.url.is_none() {
             return Err((StatusCode::CONFLICT, "publish the app first: only live apps can be shown".to_string()));
@@ -448,25 +459,30 @@ pub async fn public_screenshot(
         .into_response())
 }
 
-/// The address the project's own production environment answers on, as Shipyard reports it now,
-/// and not already shown for another project.
+/// The address the project's own production environment answers on, and not already shown for
+/// another project. Shipyard is asked for it; on a host Nomi publishes to itself, Nomi recorded
+/// it once the app answered there.
 async fn verified_url(state: &AppState, project_id: Uuid) -> Result<String, ApiError> {
     let target = crate::shipyard::load_target(&state.pool, project_id)
         .await
         .map_err(internal("failed to load project"))?
         .ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
+    if crate::deploy_interactor::nomi_deploys(&target.deploy_provider) {
+        let url: Option<String> = sqlx::query_scalar(&format!("SELECT {LIVE_URL} FROM projects p WHERE p.id = $1"))
+            .bind(project_id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(internal("failed to read the app's address"))?;
+        let url = url
+            .filter(|url| !is_relay_url(url))
+            .ok_or((StatusCode::CONFLICT, "publish the app first: only live apps can be shown".to_string()))?;
+        not_shown_elsewhere(state, project_id, &url).await?;
+        return Ok(url);
+    }
     let app = target.shipyard_app.as_deref().ok_or((StatusCode::CONFLICT, "publish the app first: only live apps can be shown".to_string()))?;
     let env = client(state)?.get_env(&target.org_key(), app, "production").await.map_err(shipyard_error)?;
     let url = live_web_url(&env).ok_or((StatusCode::CONFLICT, "Shipyard says the app isn't live in production right now".to_string()))?;
-    let other: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE showcase AND id <> $1 AND showcase_url = $2")
-        .bind(project_id)
-        .bind(&url)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(internal("failed to check the showcase"))?;
-    if let Some(other) = other {
-        return Err((StatusCode::CONFLICT, format!("{url} is already shown for {other}")));
-    }
+    not_shown_elsewhere(state, project_id, &url).await?;
     // Shipyard has been seen reporting another app's domain for an environment. When the address
     // isn't the one this project's own publish named, and another project's publish named it,
     // it belongs to that project.
@@ -490,6 +506,19 @@ async fn verified_url(state: &AppState, project_id: Uuid) -> Result<String, ApiE
         ));
     }
     Ok(url)
+}
+
+async fn not_shown_elsewhere(state: &AppState, project_id: Uuid, url: &str) -> Result<(), ApiError> {
+    let other: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE showcase AND id <> $1 AND showcase_url = $2")
+        .bind(project_id)
+        .bind(url)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal("failed to check the showcase"))?;
+    if let Some(other) = other {
+        return Err((StatusCode::CONFLICT, format!("{url} is already shown for {other}")));
+    }
+    Ok(())
 }
 
 /// Whether a URL points to a Relay backend service or API rather than the web frontend.

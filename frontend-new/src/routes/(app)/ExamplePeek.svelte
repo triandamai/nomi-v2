@@ -4,16 +4,16 @@
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 
-	type Props = { example: AppExample; onuse: () => void; onclose: () => void };
-	let { example, onuse, onclose }: Props = $props();
+	type Props = { example: Pick<AppExample, 'label' | 'prompt' | 'picture'>; template?: boolean; onuse: () => void; onclose: () => void };
+	let { example, template = false, onuse, onclose }: Props = $props();
 </script>
 
 <Dialog open title={example.label} size="lg" {onclose}>
-	<img class="ep-picture" src={example.picture} alt={m.home_example_made({ label: example.label })} width="1280" height="800" />
-	<p class="ep-from">{m.home_example_from()}</p>
+	<img class="ep-picture" src={example.picture} alt={template ? m.home_template_preview({ label: example.label }) : m.home_example_made({ label: example.label })} width="1280" height={template ? 720 : 800} />
+	<p class="ep-from">{template ? m.home_template_from() : m.home_example_from()}</p>
 	<p class="ep-prompt">{example.prompt}</p>
 	{#snippet footer()}
-		<Button variant="primary" onclick={onuse}>{m.home_example_use()}</Button>
+		<div class="ep-use"><Button variant="primary" onclick={onuse}>{m.home_example_use()}</Button></div>
 	{/snippet}
 </Dialog>
 
@@ -25,6 +25,13 @@
 		border: 1px solid var(--nv-border);
 		border-radius: var(--nv-r-md);
 		background: var(--nv-surface-2);
+	}
+
+	@media (max-width: 640px) {
+		.ep-use,
+		.ep-use > :global(*) {
+			width: 100%;
+		}
 	}
 
 	.ep-from {

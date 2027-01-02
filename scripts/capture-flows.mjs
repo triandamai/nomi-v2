@@ -97,6 +97,7 @@ const state = {
 	challengeExpired: false,
 	deployDown: false,
 	publishFailed: false,
+	showcase: 'shown',
 };
 
 const fromStub = async (req) => (await fetch(`http://127.0.0.1:${STUB_PORT}${req.url}`, { headers: { authorization: 'Bearer e2e-token' } })).json();
@@ -332,10 +333,12 @@ function startMockApi() {
 			});
 		}
 		if (path === '/api/showcase') {
+			if (state.showcase === 'failed') return json({ error: 'unavailable' }, 503);
+			if (state.showcase === 'nobody') return json([]);
 			return json([
-				{ id: 'sc-1', name: 'Warung Kopi Kasir', blurb: 'QRIS POS & daily profit report for small coffee shops', url: 'https://warungkopi.apps.nomi.build', stack: 'SvelteKit', team: 'Bu Siti', showcased_at: '2026-12-14T08:00:00Z' },
-				{ id: 'sc-2', name: 'Invoice Studio ID', blurb: 'Client invoices with automatic IDR totals and PDF export', url: 'https://invoice.apps.nomi.build', stack: 'SvelteKit', team: 'Budi Santoso', showcased_at: '2026-12-12T08:00:00Z' },
-				{ id: 'sc-3', name: 'Antrean Klinik Sehat', blurb: 'Walk-in queue board and WhatsApp appointment reminders', url: 'https://klinik.apps.nomi.build', stack: 'SvelteKit', team: 'Klinik Sehat', showcased_at: '2026-12-10T08:00:00Z' },
+				{ id: 'sc-1', name: 'Warung Kopi Kasir', blurb: 'QRIS POS & daily profit report for small coffee shops', url: 'https://warungkopi.apps.nomi.build', stack: 'SvelteKit', team: 'Bu Siti', category: 'Food & Beverage', thumbnail: '/redesign/thumb-kopi-pos.jpg', remixable: true, showcased_at: '2026-12-14T08:00:00Z' },
+				{ id: 'sc-2', name: 'Invoice Studio ID', blurb: 'Client invoices with automatic IDR totals and PDF export', url: 'https://invoice.apps.nomi.build', stack: 'SvelteKit', team: 'Budi Santoso', category: 'Business', thumbnail: '/redesign/thumb-kasir-invoice.jpg', remixable: true, showcased_at: '2026-12-12T08:00:00Z' },
+				{ id: 'sc-3', name: 'Antrean Klinik Sehat', blurb: 'Walk-in queue board and WhatsApp appointment reminders', url: 'https://klinik.apps.nomi.build', stack: 'SvelteKit', team: 'Klinik Sehat', category: 'Business', thumbnail: null, remixable: false, showcased_at: '2026-12-10T08:00:00Z' },
 			]);
 		}
 		if (path === '/api/sessions') {
@@ -853,6 +856,14 @@ async function openFailedPublish(page) {
 	await page.waitForTimeout(450);
 }
 
+const toShowcase = async (page, tab) => {
+	const panel = page.getByRole('region', { name: 'Showcase' });
+	if (tab) await panel.getByRole('tab', { name: tab }).click();
+	await panel.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+	await page.waitForTimeout(400);
+	return panel;
+};
+
 const CAPTURE_SPECS = [
 	{
 		key: 'AUTH-02/register-desktop',
@@ -1064,6 +1075,84 @@ const CAPTURE_SPECS = [
 			const navBtn = page.getByRole('button', { name: /Open menu|Menu|Navigation/i });
 			if (await navBtn.count()) await navBtn.first().click();
 			await page.waitForTimeout(280);
+		},
+	},
+	{
+		key: 'HOME-06/templates-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: '/',
+		act: async (page) => {
+			await toShowcase(page);
+		},
+	},
+	{
+		key: 'HOME-06/template-open',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: '/',
+		act: async (page) => {
+			const panel = await toShowcase(page);
+			await panel.getByRole('button', { name: 'Preview the Coffee bar template' }).click();
+			await page.waitForTimeout(400);
+		},
+	},
+	{
+		key: 'HOME-06/community-desktop',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: '/',
+		act: async (page) => {
+			await toShowcase(page, 'Community');
+		},
+	},
+	{
+		key: 'HOME-06/community-nobody',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: '/',
+		before: () => { state.showcase = 'nobody'; },
+		after: () => { state.showcase = 'shown'; },
+		act: async (page) => {
+			await toShowcase(page, 'Community');
+		},
+	},
+	{
+		key: 'HOME-06/community-failed',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: '/',
+		before: () => { state.showcase = 'failed'; },
+		after: () => { state.showcase = 'shown'; },
+		act: async (page) => {
+			await toShowcase(page, 'Community');
+		},
+	},
+	{
+		key: 'HOME-06/templates-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: '/',
+		act: async (page) => {
+			await toShowcase(page);
+		},
+	},
+	{
+		key: 'HOME-06/template-open-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: '/',
+		act: async (page) => {
+			const panel = await toShowcase(page);
+			await panel.getByRole('button', { name: 'Preview the Coffee bar template' }).click();
+			await page.waitForTimeout(400);
 		},
 	},
 	{
@@ -1703,6 +1792,32 @@ function buildCapturedManifests(capturedAt) {
 			edges: [
 				{ id: 'home-01-e1', fromFrameId: 'home-01-desktop', toFrameId: 'home-01-mention', fromSide: 'right', toSide: 'left', label: 'Type @ or click @', kind: 'happy' },
 				{ id: 'home-01-e2', fromFrameId: 'home-01-mobile', toFrameId: 'home-01-drawer', fromSide: 'right', toSide: 'left', label: 'Tap menu', kind: 'branch' },
+			],
+		},
+		'HOME-06': {
+			version: 1,
+			storyId: 'HOME-06',
+			route: '/(app)',
+			capturedAt,
+			sections: [
+				{ id: 'home-06-desktop', title: 'HOME-06 — Showcase on Home', frameIds: ['home-06-templates', 'home-06-open', 'home-06-community', 'home-06-nobody'] },
+				{ id: 'home-06-mobile', title: 'Mobile 390px', frameIds: ['home-06-phone', 'home-06-phone-open', 'home-06-failed'] },
+			],
+			frames: [
+				{ id: 'home-06-templates', name: '1 · Nomi templates', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/', caption: 'Four templates under the message box, with search and Browse all.', captures: cap('HOME-06/templates-desktop') },
+				{ id: 'home-06-open', name: '2 · A template, opened', x: 1420, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/', caption: 'Its picture and the message it starts with.', captures: cap('HOME-06/template-open') },
+				{ id: 'home-06-community', name: '3 · Community apps', x: 2840, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: '/', caption: 'Apps their owners chose to show: remix it, or visit it when it may not be copied.', captures: cap('HOME-06/community-desktop') },
+				{ id: 'home-06-nobody', name: '4 · Nobody has shared yet', x: 4260, y: 0, width: 1280, height: 800, state: 'empty', viewport: 'desktop', platform: 'web', liveRoute: '/', caption: 'Says how to be shown here.', captures: cap('HOME-06/community-nobody') },
+				{ id: 'home-06-phone', name: 'Mobile · Templates', x: 0, y: 940, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: '/', caption: 'Search, two tabs and one column.', captures: cap('HOME-06/templates-mobile') },
+				{ id: 'home-06-phone-open', name: 'Mobile · A template, opened', x: 520, y: 940, width: 390, height: 844, state: 'mobile', viewport: 'mobile', platform: 'web', liveRoute: '/', caption: 'The same preview as a bottom sheet.', captures: cap('HOME-06/template-open-mobile') },
+				{ id: 'home-06-failed', name: 'Mobile · Community did not load', x: 1040, y: 940, width: 390, height: 844, state: 'error', viewport: 'mobile', platform: 'web', liveRoute: '/', caption: 'Templates still work; community offers another try.', captures: cap('HOME-06/community-failed') },
+			],
+			edges: [
+				{ id: 'home-06-e1', fromFrameId: 'home-06-templates', toFrameId: 'home-06-open', fromSide: 'right', toSide: 'left', label: 'Click a template', kind: 'happy' },
+				{ id: 'home-06-e2', fromFrameId: 'home-06-open', toFrameId: 'home-06-community', fromSide: 'right', toSide: 'left', label: 'Or look at Community', kind: 'branch' },
+				{ id: 'home-06-e3', fromFrameId: 'home-06-community', toFrameId: 'home-06-nobody', fromSide: 'right', toSide: 'left', label: 'Nothing shared yet', kind: 'branch' },
+				{ id: 'home-06-e4', fromFrameId: 'home-06-phone', toFrameId: 'home-06-phone-open', fromSide: 'right', toSide: 'left', label: 'Tap a template', kind: 'happy' },
+				{ id: 'home-06-e5', fromFrameId: 'home-06-phone-open', toFrameId: 'home-06-failed', fromSide: 'right', toSide: 'left', label: 'Community did not load', kind: 'error' },
 			],
 		},
 		'HOME-02': {

@@ -2,14 +2,13 @@
   "version": 1,
   "storyId": "HOME-04",
   "route": "/(app)",
-  "capturedAt": "2026-12-23T12:28:02.000Z",
+  "capturedAt": "2027-01-02T19:33:01.130Z",
   "sections": [
     {
       "id": "home-04-main",
       "title": "HOME-04 — Switch Workspace",
       "frameIds": [
         "home-04-switcher",
-        "home-04-settings",
         "home-04-mobile"
       ]
     }
@@ -26,33 +25,16 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/",
-      "caption": "Switch between Personal and Warung Kopi Team from the sidebar header.",
+      "caption": "Switch between Personal and team workspaces from the sidebar header.",
       "captures": {
         "dark": "docs/ux/flows/captures/HOME-04/workspace-switcher-dark.webp",
         "light": "docs/ux/flows/captures/HOME-04/workspace-switcher-light.webp"
       }
     },
     {
-      "id": "home-04-settings",
-      "name": "2 · Workspaces settings (/settings/workspaces)",
-      "x": 1420,
-      "y": 0,
-      "width": 1280,
-      "height": 800,
-      "state": "populated",
-      "viewport": "desktop",
-      "platform": "web",
-      "liveRoute": "/settings/workspaces",
-      "caption": "Create new workspaces and inspect member/project counts.",
-      "captures": {
-        "dark": "docs/ux/flows/captures/SET-06/workspaces-desktop-dark.webp",
-        "light": "docs/ux/flows/captures/SET-06/workspaces-desktop-light.webp"
-      }
-    },
-    {
       "id": "home-04-mobile",
-      "name": "Mobile · Drawer workspace switcher",
-      "x": 2840,
+      "name": "2 · Mobile drawer switcher",
+      "x": 1420,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -71,15 +53,6 @@
     {
       "id": "home-04-e1",
       "fromFrameId": "home-04-switcher",
-      "toFrameId": "home-04-settings",
-      "fromSide": "right",
-      "toSide": "left",
-      "label": "Manage workspaces",
-      "kind": "happy"
-    },
-    {
-      "id": "home-04-e2",
-      "fromFrameId": "home-04-settings",
       "toFrameId": "home-04-mobile",
       "fromSide": "right",
       "toSide": "left",

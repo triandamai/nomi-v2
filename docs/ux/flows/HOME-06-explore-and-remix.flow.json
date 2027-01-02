@@ -2,29 +2,32 @@
   "version": 1,
   "storyId": "HOME-06",
   "route": "/(app)",
+  "capturedAt": "2027-01-02T19:32:29.714Z",
   "sections": [
     {
-      "id": "home-06-primary",
-      "title": "HOME-06 — Preview an example or remix a community app",
+      "id": "home-06-desktop",
+      "title": "HOME-06 — Showcase on Home",
       "frameIds": [
-        "home-06-home-showcase",
-        "home-06-remixed-workspace",
-        "home-06-mobile"
+        "home-06-templates",
+        "home-06-open",
+        "home-06-community",
+        "home-06-nobody"
       ]
     },
     {
-      "id": "home-06-states",
-      "title": "Loading, Empty Filter & Error Recovery",
+      "id": "home-06-mobile",
+      "title": "Mobile 390px",
       "frameIds": [
-        "home-06-empty",
-        "home-06-error"
+        "home-06-phone",
+        "home-06-phone-open",
+        "home-06-failed"
       ]
     }
   ],
   "frames": [
     {
-      "id": "home-06-home-showcase",
-      "name": "HOME-06 / Home · Starters & Community Showcase",
+      "id": "home-06-templates",
+      "name": "1 · Nomi templates",
       "x": 0,
       "y": 0,
       "width": 1280,
@@ -33,116 +36,159 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/",
-      "agents": [
-        "nomi",
-        "koda",
-        "sora"
-      ],
-      "caption": "Browse starter chips (ExamplePeek preview) or filter 16:9 Community Showcase apps by stack on Home."
+      "caption": "Four templates under the message box, with search and Browse all.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/templates-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/templates-desktop-light.webp"
+      }
     },
     {
-      "id": "home-06-remixed-workspace",
-      "name": "HOME-06 / Build Workspace · Remixed App Opened",
-      "x": 1440,
+      "id": "home-06-open",
+      "name": "2 · A template, opened",
+      "x": 1420,
       "y": 0,
       "width": 1280,
       "height": 800,
       "state": "populated",
       "viewport": "desktop",
       "platform": "web",
-      "liveRoute": "/projects/proj_demo",
-      "agents": [
-        "koda",
-        "sora"
-      ],
-      "caption": "One-tap Remix clones the community app into /(app)/projects/[id] with Koda and the live preview ready to customize."
+      "liveRoute": "/",
+      "caption": "Its picture and the message it starts with.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/template-open-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/template-open-light.webp"
+      }
     },
     {
-      "id": "home-06-mobile",
-      "name": "HOME-06 / Mobile · 390px Showcase & Sheet Peek",
-      "x": 2880,
+      "id": "home-06-community",
+      "name": "3 · Community apps",
+      "x": 2840,
       "y": 0,
-      "width": 390,
-      "height": 844,
-      "state": "mobile",
-      "viewport": "mobile",
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/",
-      "agents": [
-        "nomi",
-        "koda"
-      ],
-      "caption": "Horizontal starter swipe, bottom-sheet ExamplePeek, and single-column CommunityCard stack on 390px mobile."
+      "caption": "Apps their owners chose to show: remix it, or visit it when it may not be copied.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/community-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/community-desktop-light.webp"
+      }
     },
     {
-      "id": "home-06-empty",
-      "name": "HOME-06 / Loading Skeletons & Filtered Empty State",
-      "x": 0,
-      "y": 960,
+      "id": "home-06-nobody",
+      "name": "4 · Nobody has shared yet",
+      "x": 4260,
+      "y": 0,
       "width": 1280,
       "height": 800,
       "state": "empty",
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/",
-      "agents": [
-        "nomi"
-      ],
-      "caption": "3 calm Skeleton cards while showcase streams; StateBanner with Show all reset if a category filter has 0 matches."
+      "caption": "Says how to be shown here.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/community-nobody-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/community-nobody-light.webp"
+      }
     },
     {
-      "id": "home-06-error",
-      "name": "HOME-06 / Showcase or Remix Error Recovery",
-      "x": 1440,
-      "y": 960,
+      "id": "home-06-phone",
+      "name": "Mobile · Templates",
+      "x": 0,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "Search, two tabs and one column.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/templates-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/templates-mobile-light.webp"
+      }
+    },
+    {
+      "id": "home-06-phone-open",
+      "name": "Mobile · A template, opened",
+      "x": 520,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "The same preview as a bottom sheet.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/template-open-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/template-open-mobile-light.webp"
+      }
+    },
+    {
+      "id": "home-06-failed",
+      "name": "Mobile · Community did not load",
+      "x": 1040,
+      "y": 940,
       "width": 390,
       "height": 844,
       "state": "error",
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/",
-      "agents": [
-        "nomi",
-        "koda"
-      ],
-      "caption": "Actionable StateBanner on showcase load or remix failure with Try again / Dismiss while preserving composer draft."
+      "caption": "Templates still work; community offers another try.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-06/community-failed-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-06/community-failed-light.webp"
+      }
     }
   ],
   "edges": [
     {
       "id": "home-06-e1",
-      "fromFrameId": "home-06-home-showcase",
-      "toFrameId": "home-06-remixed-workspace",
+      "fromFrameId": "home-06-templates",
+      "toFrameId": "home-06-open",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Tap Remix on CommunityCard",
+      "label": "Click a template",
       "kind": "happy"
     },
     {
       "id": "home-06-e2",
-      "fromFrameId": "home-06-remixed-workspace",
-      "toFrameId": "home-06-mobile",
+      "fromFrameId": "home-06-open",
+      "toFrameId": "home-06-community",
       "fromSide": "right",
       "toSide": "left",
-      "label": "Responsive 390px layout",
+      "label": "Or look at Community",
       "kind": "branch"
     },
     {
       "id": "home-06-e3",
-      "fromFrameId": "home-06-empty",
-      "toFrameId": "home-06-home-showcase",
-      "fromSide": "top",
-      "toSide": "bottom",
-      "label": "Stream resolves / Show all",
-      "kind": "happy"
+      "fromFrameId": "home-06-community",
+      "toFrameId": "home-06-nobody",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Nothing shared yet",
+      "kind": "branch"
     },
     {
       "id": "home-06-e4",
-      "fromFrameId": "home-06-home-showcase",
-      "toFrameId": "home-06-error",
-      "fromSide": "bottom",
-      "toSide": "top",
-      "label": "Showcase or remix fails",
+      "fromFrameId": "home-06-phone",
+      "toFrameId": "home-06-phone-open",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tap a template",
+      "kind": "happy"
+    },
+    {
+      "id": "home-06-e5",
+      "fromFrameId": "home-06-phone-open",
+      "toFrameId": "home-06-failed",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Community did not load",
       "kind": "error"
     }
   ]

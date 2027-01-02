@@ -203,7 +203,7 @@ export async function moveChoices(event: ApiEvent, id: string): Promise<MoveChoi
 
 export type LoadedShowcase = { items: ShowcaseApp[]; failed: boolean };
 
-export async function loadShowcase(event: ApiEvent, limit = 12): Promise<LoadedShowcase> {
+export async function loadShowcase(event: ApiEvent, limit = 60): Promise<LoadedShowcase> {
 	const response = await call(event, '/api/showcase');
 	if (!response.ok) return { items: [], failed: true };
 	const rows = (await response.json().catch(() => null)) as ShowcaseApp[] | null;

@@ -16,7 +16,7 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 - The composer is the first thing on Home and is focused on desktop.
 - App, Deck and Chat modes change the button label ("Build app", "Create deck", "Ask Nomi"), localized in `en` and `id`, and users can attach files (picker or drag-and-drop), dictate by voice (`VoiceDictation`), or `@` mention any crew member directly.
 - The Home sidebar includes a `[ Crew | App ]` switcher and lists only active chats, groups, and project rooms (never cold crew placeholders).
-- Starter chips fill the composer and live community showcase builds (`GET /api/showcase`) remix directly into the active workspace (`POST /api/showcase/:id/remix`).
+- Starter chips fill the composer and the showcase panel under it offers Nomi templates and community apps (HOME-06).
 - Submitting opens the right place: Build for apps and decks, Chat for questions; failures preserve the draft and uploaded files with an inline `StateBanner`.
 
 ## Happy path
@@ -29,14 +29,14 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | First visit: minimalist greeting, composer, and starter chips (no empty showcase box cluttering Home); sidebar shows a calm "No active chats yet" empty cue. The submit button stays disabled until there is text. |
-| **Loading** | Streams `projects`, `models`, and `showcase` via `ready`: shows `Skeleton` placeholders in the model trigger, My apps counter, sidebar, and 3-card 16:9 showcase grid. |
+| **Empty** | First visit: minimalist greeting, composer, and starter chips with Nomi templates in the showcase panel below (HOME-06); sidebar shows a calm "No active chats yet" empty cue. The submit button stays disabled until there is text. |
+| **Loading** | Streams `projects`, `models`, and `showcase` via `ready`: shows `Skeleton` placeholders in the model trigger, My apps counter, sidebar, and the Community tab. |
 | **Error** | Prompt failed or offline: preserves `draft` and uploaded `FileChip`s and shows an inline `StateBanner` with Retry (zero raw HTTP status codes). Showcase failure shows an inline `StateBanner` with Retry without blocking Home. |
-| **Populated** | Active workspace pill, My apps popover with status dots, `[ Crew | App ]` sidebar switcher with active DMs, groups, and project rooms, `@` crew mention picker, drag-and-drop `FileDropOverlay`, streamed models, and live community showcase grid with dynamic stack filters. |
-| **Mobile** | Edge-to-edge `100dvh` canvas with symmetrical minimalist topbar (`[=]` slide-out `MobileDrawer` with unread dot, centered borderless workspace trigger, Search), optically centered mascot hero + single-row mobile composer (`+` attach/mode portaled bottom sheet, compact model pill, `@`, mic, circular emerald send) + edge-faded starter chips, and an interactive Replit-style bottom `Recent` drawer showing tactile chat cards (peeking horizontal cards at rest, swipe-up/tap expands to full vertical chat-card sheet with 1:1 drag-to-dismiss physics); 16px inputs, and community cards shown only when populated. |
+| **Populated** | Active workspace pill, My apps popover with status dots, `[ Crew | App ]` sidebar switcher with active DMs, groups, and project rooms, `@` crew mention picker, drag-and-drop `FileDropOverlay`, streamed models, and the showcase panel (HOME-06). |
+| **Mobile** | Edge-to-edge `100dvh` canvas with symmetrical minimalist topbar (`[=]` slide-out `MobileDrawer` with unread dot, centered borderless workspace trigger, Search), optically centered mascot hero + single-row mobile composer (`+` attach/mode portaled bottom sheet, compact model pill, `@`, mic, circular emerald send) + edge-faded starter chips, and an interactive Replit-style bottom `Recent` drawer showing tactile chat cards (peeking horizontal cards at rest, swipe-up/tap expands to full vertical chat-card sheet with 1:1 drag-to-dismiss physics); 16px inputs, and the showcase panel in one column. |
 
 ## Viewports
-- Desktop 1280×800: shell rail plus a centred composer, 3 community cards.
+- Desktop 1280×800: shell rail plus a centred composer, with the showcase panel in 2 columns below.
 - Tablet 820×1180: sidebar as overlay with backdrop scrim, 2-column cards.
 - Mobile 390×844 and 320 reflow: full-bleed with 1:1 swipeable minimalist `MobileDrawer`, compact "Continue" active threads strip, and 1-column cards under 440px.
 

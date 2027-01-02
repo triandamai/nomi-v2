@@ -11,6 +11,7 @@
 		host?: string | null;
 		busy?: boolean;
 		actionLabel?: string;
+		href?: string;
 		onclick?: () => void;
 	};
 
@@ -23,18 +24,12 @@
 		host = null,
 		busy = false,
 		actionLabel,
+		href,
 		onclick,
 	}: Props = $props();
 </script>
 
-<button
-	type="button"
-	class="cc-card"
-	disabled={busy}
-	aria-busy={busy}
-	aria-label={actionLabel}
-	{onclick}
->
+{#snippet face()}
 	<div class="cc-media">
 		{#if thumbnail}
 			<img src={thumbnail} alt="{name} preview" class="cc-img" width="640" height="360" loading="lazy" decoding="async" />
@@ -75,7 +70,13 @@
 			<span class="cc-tag">{category}</span>
 		</div>
 	</div>
-</button>
+{/snippet}
+
+{#if href}
+	<a class="cc-card" {href} target="_blank" rel="noopener noreferrer" aria-label={actionLabel} {onclick}>{@render face()}</a>
+{:else}
+	<button type="button" class="cc-card" disabled={busy} aria-busy={busy} aria-label={actionLabel} {onclick}>{@render face()}</button>
+{/if}
 
 <style>
 	.cc-card {
@@ -83,11 +84,12 @@
 		width: 100%;
 		min-width: 0;
 		flex-direction: column;
-		gap: 10px;
+		gap: 12px;
 		padding: 0;
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
+		text-decoration: none;
 		text-align: start;
 		cursor: pointer;
 	}

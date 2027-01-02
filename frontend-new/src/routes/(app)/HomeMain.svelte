@@ -12,14 +12,15 @@
 	import type { BuildMode } from '$lib/adapters/build';
 	import PromptComposer, { type ComposerMode } from '$lib/ui/blocks/PromptComposer.svelte';
 	import StarterChips, { type StarterChipItem } from '$lib/ui/blocks/StarterChips.svelte';
-	import CommunityCard from '$lib/ui/blocks/CommunityCard.svelte';
 	import FileChip from '$lib/ui/blocks/FileChip.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import { lengthBucket, track } from '$lib/analytics/track';
 	import { appExamples, type AppExample } from '$lib/home/examples';
+	import type { AppTemplate } from '$lib/home/templates';
 	import ExamplePeek from './ExamplePeek.svelte';
+	import HomeShowcase from './HomeShowcase.svelte';
 	import HomeRecentDrawer from './HomeRecentDrawer.svelte';
 	import type { HomeCrewMember, MemberStore } from './memberStore.svelte';
 
@@ -42,7 +43,6 @@
 	let appsOpen = $state(false);
 	let summonOpen = $state(false);
 	let scrolled = $state(false);
-	let stackFilter = $state<string>('__all__');
 	let dragDepth = $state(0);
 	let draggingFiles = $state(false);
 	let mention = $state<{ start: number; query: string } | null>(null);
@@ -128,23 +128,6 @@
 			High: m.home_model_hint_high(),
 		},
 	});
-
-	const stackCategories = $derived.by(() => {
-		const counts = new Map<string, number>();
-		for (const item of store.showcase) {
-			const key = item.stack.trim();
-			if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
-		}
-		return [...counts.entries()];
-	});
-
-	const visibleShowcase = $derived(
-		stackFilter === '__all__'
-			? store.showcase
-			: store.showcase.filter((item) => item.stack.trim() === stackFilter),
-	);
-
-	const hostOf = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
 	onMount(() => {
 		track('home.view', { theme: store.theme, has_active_threads: store.threads.length > 0 });
@@ -261,12 +244,6 @@
 		});
 	});
 
-	$effect(() => {
-		if (stackFilter !== '__all__' && !stackCategories.some(([name]) => name === stackFilter)) {
-			untrack(() => (stackFilter = '__all__'));
-		}
-	});
-
 	function pickFiles(event: Event & { currentTarget: HTMLInputElement }) {
 		const files = event.currentTarget.files;
 		if (files?.length) store.uploads.add([...files]);
@@ -274,6 +251,7 @@
 	}
 
 	let looking = $state.raw<AppExample | null>(null);
+	let picked = $state.raw<AppTemplate | null>(null);
 
 	function pickStarter(item: StarterChipItem) {
 		const example = examples.find((one) => one.label === item.label);
@@ -284,6 +262,7 @@
 
 	function startFrom(prompt: string) {
 		looking = null;
+		picked = null;
 		draft = prompt;
 		composerMode = 'web';
 		store.submitError = null;
@@ -319,26 +298,6 @@
 			draft = '';
 			mention = null;
 		}
-	}
-
-	function onCategoryTabKeyDown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
-		if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return;
-		const tabs = [...(event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])];
-		if (tabs.length < 2) return;
-		const idx = tabs.indexOf(event.currentTarget as HTMLButtonElement);
-		if (idx < 0) return;
-		event.preventDefault();
-		const nextIdx =
-			event.key === 'Home'
-				? 0
-				: event.key === 'End'
-					? tabs.length - 1
-					: event.key === 'ArrowRight'
-						? (idx + 1) % tabs.length
-						: (idx - 1 + tabs.length) % tabs.length;
-		const nextTab = tabs[nextIdx];
-		nextTab?.focus();
-		nextTab?.click();
 	}
 
 	async function selectWorkspace(id: string) {
@@ -735,105 +694,13 @@
 			{/if}
 			</section>
 		</div>
-
-		{#if (store.streamLoading && store.showcase.length === 0) || store.showcaseFailed || store.showcase.length > 0}
-			<section class="hm-community" aria-labelledby="hm-comm-heading">
-				<div class="hm-comm-head">
-					<h2 id="hm-comm-heading">{m.home_community_heading()}</h2>
-					{#if stackCategories.length > 1}
-						<div class="hm-cat-pills" role="tablist" aria-label={m.home_community_heading()}>
-							<button
-								type="button"
-								role="tab"
-								tabindex={stackFilter === '__all__' ? 0 : -1}
-								aria-selected={stackFilter === '__all__'}
-								class="hm-cat-pill"
-								data-active={stackFilter === '__all__'}
-								onkeydown={onCategoryTabKeyDown}
-								onclick={() => {
-									stackFilter = '__all__';
-									track('home.community_click', { stack: '__all__', action: 'filter' });
-								}}
-							>
-								<span>{m.home_community_all()}</span>
-								<span class="hm-cat-num">{store.showcase.length}</span>
-							</button>
-							{#each stackCategories as [stack, count] (stack)}
-								<button
-									type="button"
-									role="tab"
-									tabindex={stackFilter === stack ? 0 : -1}
-									aria-selected={stackFilter === stack}
-									class="hm-cat-pill"
-									data-active={stackFilter === stack}
-									onkeydown={onCategoryTabKeyDown}
-									onclick={() => {
-										stackFilter = stack;
-										track('home.community_click', { stack, action: 'filter' });
-									}}
-								>
-									<span>{stack}</span>
-									<span class="hm-cat-num">{count}</span>
-								</button>
-							{/each}
-						</div>
-					{/if}
-				</div>
-
-				{#if store.remixError}
-					<StateBanner
-						kind="error"
-						title={m.home_remix_failed()}
-						detail={store.remixError}
-						actionLabel={m.home_retry()}
-						onAction={() => (store.remixError = null)}
-					/>
-				{/if}
-
-				{#if store.streamLoading && store.showcase.length === 0 && !store.showcaseFailed}
-					<div class="hm-comm-grid" role="status" aria-busy="true" aria-label={m.app_loading()}>
-						{#each [0, 1, 2] as idx (idx)}
-							<Skeleton shape="card" height="220px" />
-						{/each}
-					</div>
-				{:else if store.showcaseFailed}
-					<StateBanner
-						kind="error"
-						title={m.home_community_error_title()}
-						detail={m.home_community_error_body()}
-						actionLabel={m.home_retry()}
-						onAction={() => void store.retryHomeData()}
-					/>
-				{:else if visibleShowcase.length === 0}
-					<StateBanner
-						kind="empty"
-						title={m.home_community_heading()}
-						detail={m.home_community_all()}
-						actionLabel={m.home_community_all()}
-						onAction={() => (stackFilter = '__all__')}
-					/>
-				{:else}
-					<div class="hm-comm-grid">
-						{#each visibleShowcase.slice(0, 6) as item (item.id)}
-							<CommunityCard
-								name={item.name}
-								author={item.team || m.home_community_maker_fallback()}
-								category={item.stack}
-								blurb={item.blurb}
-								host={hostOf(item.url)}
-								busy={store.remixingId === item.id}
-								actionLabel={m.home_community_remix_label({ name: item.name })}
-								onclick={() => {
-									track('home.community_click', { stack: item.stack, action: 'remix' });
-									void store.remixShowcase(item.id);
-								}}
-							/>
-						{/each}
-					</div>
-				{/if}
-			</section>
-		{/if}
 	</div>
+
+	<HomeShowcase {store} onpick={(template) => (picked = template)} />
+	{#if picked}
+		{@const template = picked}
+		<ExamplePeek example={template} template onuse={() => startFrom(template.prompt)} onclose={() => (picked = null)} />
+	{/if}
 
 	<HomeRecentDrawer threads={store.threads} />
 </div>
@@ -1452,79 +1319,6 @@
 		flex-shrink: 0;
 	}
 
-	.hm-community {
-		position: relative;
-		z-index: 1;
-		display: flex;
-		width: 100%;
-		flex-direction: column;
-		gap: 14px;
-		margin-top: 12px;
-	}
-
-	.hm-comm-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-	}
-
-	.hm-comm-head h2 {
-		margin: 0;
-		font-size: 15px;
-		font-weight: var(--nv-weight-medium, 500);
-		letter-spacing: -0.01em;
-		color: var(--nv-text);
-	}
-
-	.hm-cat-pills {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-
-	.hm-cat-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 5px;
-		height: 28px;
-		padding-inline: 10px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text-2);
-		font-size: 12px;
-		font-weight: 500;
-		cursor: pointer;
-	}
-
-	.hm-cat-pill[data-active='true'] {
-		border-color: var(--nv-border-strong);
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
-		font-weight: var(--nv-weight-medium, 500);
-	}
-
-	.hm-cat-num {
-		font-size: 11px;
-		color: var(--nv-text-3);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.hm-comm-grid {
-		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 16px;
-		width: 100%;
-	}
-
-	@media (max-width: 960px) {
-		.hm-comm-grid {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-	}
-
 	@media (max-width: 768px) {
 		.hm-topbar {
 			display: grid;
@@ -1655,11 +1449,6 @@
 			height: 44px;
 			border-radius: var(--nv-r-pill);
 		}
-
-		.hm-cat-pill {
-			min-height: 44px;
-			padding-inline: 14px;
-		}
 	}
 
 	@media (max-width: 640px) {
@@ -1749,12 +1538,6 @@
 	@media (max-width: 340px) {
 		.hm-crew-tag {
 			display: none;
-		}
-	}
-
-	@media (max-width: 440px) {
-		.hm-comm-grid {
-			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 </style>
