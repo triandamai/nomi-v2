@@ -263,24 +263,32 @@ describe('apiFetch per-request deduplication and concurrency', () => {
 		expect(api.calls.filter((call) => call.url.endsWith('/api/projects'))).toHaveLength(1);
 	});
 
-	it('clears cached GETs on the same request after a mutation and does not cache non-ok answers', async () => {
-		let count = 0;
-		const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+	it('clears cached GETs on the same request after a mutation, does not cache non-ok answers, and allows sequential /api/projects re-reads', async () => {
+		let onboardingCount = 0;
+		let projectsCount = 0;
+		const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
 			if ((init?.method ?? 'GET') === 'POST') return Response.json({ saved: true });
-			count += 1;
-			if (count === 1) return new Response('', { status: 503 });
-			return Response.json({ version: count });
+			if (url.endsWith('/api/projects')) {
+				projectsCount += 1;
+				return Response.json({ version: projectsCount });
+			}
+			onboardingCount += 1;
+			if (onboardingCount === 1) return new Response('', { status: 503 });
+			return Response.json({ version: onboardingCount });
 		}) as unknown as typeof fetch;
 		const { cookies } = cookieJar({ access_token: 'a1' });
 		const event = { fetch: fetchFn, cookies, locals: { accessToken: 'a1' } };
 
-		expect((await apiFetch(event, '/api/projects')).status).toBe(503);
-		const second = await apiFetch(event, '/api/projects');
-		expect(await second.json()).toEqual({ version: 2 });
+		expect((await apiFetch(event, '/api/onboarding')).status).toBe(503);
+		expect(await (await apiFetch(event, '/api/onboarding')).json()).toEqual({ version: 2 });
+		expect(await (await apiFetch(event, '/api/onboarding')).json()).toEqual({ version: 2 });
 
-		await apiFetch(event, '/api/projects', { method: 'POST', body: '{}' });
-		const third = await apiFetch(event, '/api/projects');
-		expect(await third.json()).toEqual({ version: 3 });
+		await apiFetch(event, '/api/onboarding', { method: 'POST', body: '{}' });
+		expect(await (await apiFetch(event, '/api/onboarding')).json()).toEqual({ version: 3 });
+
+		expect(await (await apiFetch(event, '/api/projects')).json()).toEqual({ version: 1 });
+		expect(await (await apiFetch(event, '/api/projects')).json()).toEqual({ version: 2 });
 	});
 
 	it('caps concurrent outbound fetches per request at 6 and runs high-priority reads ahead of normal queued ones', async () => {

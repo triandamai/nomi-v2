@@ -129,7 +129,8 @@ async function withWholeJson(response: Response): Promise<Response> {
 
 const isRead = (init: RequestInit | undefined) => ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
 
-const DEDUPED_GET_PATHS = new Set(['/api/sessions', '/api/projects', '/api/onboarding']);
+const CACHED_GET_PATHS = new Set(['/api/sessions', '/api/onboarding']);
+const INFLIGHT_GET_PATHS = new Set(['/api/projects']);
 const getsInRequest = new WeakMap<App.Locals, Map<string, { shared: boolean; promise: Promise<Response> }>>();
 
 async function fetchWithAuthRetry(event: ApiEvent, path: string, init?: RequestInit, options: FetchOptions = {}): Promise<Response> {
@@ -190,7 +191,9 @@ export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit
 	if (!isGet && event.locals) {
 		getsInRequest.get(event.locals)?.clear();
 	}
-	if (isGet && DEDUPED_GET_PATHS.has(path) && !init?.headers && !init?.signal && event.locals) {
+	const keepCached = CACHED_GET_PATHS.has(path);
+	const dedupe = keepCached || INFLIGHT_GET_PATHS.has(path);
+	if (isGet && dedupe && !init?.headers && !init?.signal && event.locals) {
 		let cache = getsInRequest.get(event.locals);
 		if (!cache) {
 			cache = new Map();
@@ -204,7 +207,7 @@ export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit
 				shared: false,
 				promise: fetchWithAuthRetry(event, path, init, options).then(
 					(res) => {
-						const cacheable = res.ok && Boolean(res.headers.get('content-type')?.includes('json'));
+						const cacheable = keepCached && res.ok && Boolean(res.headers.get('content-type')?.includes('json'));
 						if (!cacheable) bucket.delete(key);
 						return res;
 					},
