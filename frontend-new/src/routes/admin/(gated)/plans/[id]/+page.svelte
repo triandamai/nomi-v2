@@ -5,7 +5,8 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { can } from '$lib/admin/access';
 	import { full, localParts, slugify } from '$lib/admin/format';
-	import { CARD_TONES, SANDBOX_SIZES } from '$lib/admin/plans';
+	import type { AdminModel } from '$lib/admin/api';
+	import { CARD_TONES, PICTURE_MODELS, PLAN_JOBS, SANDBOX_SIZES, type PlanJob } from '$lib/admin/plans';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import Select from '$lib/ds/admin/Select.svelte';
@@ -60,6 +61,26 @@
 			.filter(Boolean)
 			.slice(0, 3),
 	);
+	const everyones = (is: (model: AdminModel) => boolean) => data.models.find((model) => model.enabled && is(model))?.label;
+	const jobs = $derived<Record<PlanJob, { label: string; usual: string }>>({
+		chat: { label: m.admin_models_default(), usual: everyones((model) => model.is_default) ?? m.admin_plan_job_from_models() },
+		files: { label: m.admin_models_files(), usual: everyones((model) => model.is_files_model) ?? m.admin_plan_job_from_models() },
+		coding: { label: m.admin_models_coding(), usual: everyones((model) => model.is_coding_model) ?? m.admin_plan_job_chat_model() },
+		design: { label: m.admin_models_design(), usual: everyones((model) => model.is_design_model) ?? m.admin_plan_job_chat_model() },
+		design_pictures: { label: m.admin_models_design_pictures(), usual: everyones((model) => model.is_design_pictures_model) ?? m.admin_plan_job_files_model() },
+		make_pictures: { label: m.admin_plan_job_make_pictures(), usual: m.admin_plan_job_from_tools() },
+	});
+	function jobOptions(job: PlanJob) {
+		const saved = existing?.models?.[job];
+		const offered: { value: string; label: string }[] =
+			job === 'make_pictures'
+				? [...PICTURE_MODELS]
+				: data.models
+						.filter((model) => model.enabled || model.id === saved)
+						.map((model) => ({ value: model.id, label: model.enabled ? model.label : `${model.label} (${m.admin_model_off()})` }));
+		if (saved && !offered.some((one) => one.value === saved)) offered.push({ value: saved, label: m.admin_plan_job_saved() });
+		return [{ value: '', label: m.admin_plan_job_usual({ model: jobs[job].usual }) }, ...offered];
+	}
 	const formatStorage = (mb: string) => {
 		const n = Number(mb.replace(/[\s,._]/g, ''));
 		if (!mb.trim() || !Number.isFinite(n) || n < 0) return m.admin_plan_unlimited();
@@ -132,6 +153,14 @@
 					<p class="text-caption text-text-3">{m.admin_plan_custom_domain_helper()}</p>
 					<input type="hidden" name="custom_domain" value={customDomain ? 'on' : ''} />
 				</div>
+			</div>
+		</FormSection>
+
+		<FormSection title={m.admin_plan_jobs_section()} description={m.admin_plan_jobs_desc()}>
+			<div class="grid gap-4 sm:grid-cols-2">
+				{#each PLAN_JOBS as job (job)}
+					<Select label={jobs[job].label} name="job_{job}" value={existing?.models?.[job] ?? ''} options={jobOptions(job)} disabled={!canWrite} />
+				{/each}
 			</div>
 		</FormSection>
 

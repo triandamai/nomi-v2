@@ -400,7 +400,12 @@ pub async fn make_due(pool: &PgPool, storage: &ProjectStore, makers: &[Maker], m
 }
 
 async fn settle(pool: &PgPool, storage: &ProjectStore, makers: &[Maker], picture: &Due, mqtt: Option<&MqttPublisher>) -> Result<(), String> {
-    let failed = match paint(storage, makers, picture).await {
+    let makers = {
+        let mut conn = pool.acquire().await.map_err(|e| e.to_string())?;
+        let own = nomi_usage::pictures::model(&mut conn, picture.paid_by).await;
+        nomi_tools_images::with_first(&mut conn, makers.to_vec(), own.as_deref()).await
+    };
+    let failed = match paint(storage, &makers, picture).await {
         Ok((maker, bytes, cost)) => keep(pool, storage, maker, picture, bytes, cost).await.err(),
         Err(e) if e.code == ImageErrorCode::Key => Some(e.to_string()),
         Err(e) if picture.tries < MOST_TRIES => {

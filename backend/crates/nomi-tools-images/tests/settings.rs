@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use nomi_tool::tools as tool_settings;
-use nomi_tools_images::{is_ready, ready_makers, settings, ImageSettings, DEFAULT_MODEL, MUSE, NANO_BANANA, OPENROUTER_SECRET_NAME, SECRET_NAME, TOOL_NAME};
+use nomi_tools_images::{is_ready, ready_makers, settings, with_first, ImageSettings, DEFAULT_MODEL, MUSE, NANO_BANANA, OPENROUTER_SECRET_NAME, SECRET_NAME, TOOL_NAME};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -44,6 +44,13 @@ async fn an_openrouter_key_alone_is_enough(pool: PgPool) {
     assert!(is_ready(&mut conn).await);
     let models: Vec<String> = ready_makers(&mut conn).await.into_iter().map(|maker| maker.model).collect();
     assert_eq!(models, [MUSE, NANO_BANANA]);
+
+    let order = |makers: Vec<nomi_tools_images::Maker>| makers.into_iter().map(|maker| maker.model).collect::<Vec<_>>();
+    let makers = ready_makers(&mut conn).await;
+    assert_eq!(order(with_first(&mut conn, makers.clone(), Some(NANO_BANANA)).await), [NANO_BANANA, MUSE], "a plan's own comes first");
+    assert_eq!(order(with_first(&mut conn, makers.clone(), None).await), [MUSE, NANO_BANANA]);
+    assert_eq!(order(with_first(&mut conn, makers, Some("no-key-for-this")).await), [MUSE, NANO_BANANA], "without a key for it, everyone's");
+    assert!(with_first(&mut conn, Vec::new(), Some(MUSE)).await.is_empty(), "no pictures at all stays that way");
 }
 
 #[test]

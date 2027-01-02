@@ -1,5 +1,5 @@
 import { m } from '$lib/paraglide/messages';
-import type { Plan } from './api';
+import type { Plan, PlanModels } from './api';
 import { endOfDayUtc } from './format';
 
 // A plan as the admin form writes it, checked as the backend checks it (nomi_usage::plans::
@@ -8,6 +8,15 @@ import { endOfDayUtc } from './format';
 /** The tones a plan's card can wear, in the backend's order (CARD_TONES). */
 export const CARD_TONES = ['glow', 'ember', 'sky', 'tide', 'bloom', 'citrus', 'dusk', 'slate'] as const;
 export const SANDBOX_SIZES = ['small', 'default', 'large'] as const;
+
+/** The models that make pictures, in the backend's order (nomi_tools_images::OFFERED_MODELS). */
+export const PICTURE_MODELS = [
+	{ value: 'meta/muse-image-2', label: 'Muse Image 2' },
+	{ value: 'google/gemini-nano-banana-2.1', label: 'Nano Banana 2.1' },
+] as const;
+/** The kinds of work a plan can have a model of its own for. */
+export const PLAN_JOBS = ['chat', 'files', 'coding', 'design', 'design_pictures', 'make_pictures'] as const satisfies readonly (keyof PlanModels)[];
+export type PlanJob = (typeof PLAN_JOBS)[number];
 
 export type PlanInput = {
 	slug: string;
@@ -34,6 +43,8 @@ export type PlanInput = {
 	sandbox_size?: string | null;
 	all_models?: boolean;
 	model_ids?: string[];
+	/** Left out: as they are. */
+	models?: PlanModels;
 };
 
 const text = (form: FormData, name: string): string => {
@@ -70,6 +81,7 @@ export function planToInput(plan: Plan, over: Partial<PlanInput> = {}): PlanInpu
 		...(plan.sandbox_size !== undefined ? { sandbox_size: plan.sandbox_size } : {}),
 		...(plan.all_models !== undefined ? { all_models: plan.all_models } : {}),
 		...(plan.model_ids !== undefined ? { model_ids: plan.model_ids } : {}),
+		...(plan.models !== undefined ? { models: plan.models } : {}),
 		...over,
 	};
 }
@@ -122,6 +134,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 						.filter(Boolean),
 				),
 			);
+	const jobs = PLAN_JOBS.every((job) => form.has(`job_${job}`)) ? (Object.fromEntries(PLAN_JOBS.map((job) => [job, text(form, `job_${job}`) || null])) as PlanModels) : null;
 	return {
 		ok: true,
 		input: {
@@ -152,6 +165,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 			sandbox_size: sandboxSize || null,
 			all_models: allModels,
 			model_ids: modelIds,
+			...(jobs && { models: jobs }),
 		},
 	};
 }

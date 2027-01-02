@@ -237,6 +237,8 @@ impl Tool for GenerateImage {
         if nomi_usage::playground::is_visitor_in(&mut **conn, billing_user_id).await.unwrap_or(true) {
             return Err(DESIGN_IMAGES_DEMO.to_string());
         }
+        let own = nomi_usage::pictures::model(&mut **conn, billing_user_id).await;
+        let makers = nomi_tools_images::with_first(&mut **conn, makers, own.as_deref()).await;
         let left = nomi_usage::pictures::this_month(&mut **conn, billing_user_id).await.map_err(|e| e.to_string())?.left();
         if left < prompts_list.len() as i64 {
             return Err(DESIGN_IMAGES_ALLOWANCE.replace("{asked}", &prompts_list.len().to_string()).replace("{left}", &left.to_string()));

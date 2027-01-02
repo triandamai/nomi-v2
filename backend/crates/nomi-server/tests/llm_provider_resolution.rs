@@ -641,3 +641,87 @@ mod chat_model {
         assert_eq!(design_cfg.model_id, "Qwen/Qwen4-Max");
     }
 }
+
+mod plan_models {
+    use super::*;
+    use nomi_server::bootstrap::{resolve_llm_model_config_for, resolve_llm_model_config_in_session_for, ModelPurpose};
+    use nomi_settings::llm_models::{set_admin_llm_model_enabled, set_admin_model_role, ModelRole};
+    use nomi_usage::plans::{self, PlanInput, PlanModels, SubscriptionChange};
+
+    async fn model(pool: &PgPool, by: Uuid, model_id: &str) -> Uuid {
+        let model = NewAdminLlmModel {
+            label: model_id,
+            provider: "openai",
+            model_id,
+            api_key_encrypted: crypto::encrypt(&SETTINGS_KEY, "sk"),
+            base_url: None,
+            input_usd_per_mtok: None,
+            output_usd_per_mtok: None,
+            cached_input_usd_per_mtok: None,
+            media_inputs: None,
+            updated_by: by,
+        };
+        create_admin_llm_model(pool, model).await.unwrap().id
+    }
+
+    async fn put_on(pool: &PgPool, user: Uuid, slug: &str, models: PlanModels) {
+        let input: PlanInput = serde_json::from_value(serde_json::json!({ "slug": slug, "name": slug, "monthly_tokens": 1_000_000, "all_models": false, "models": models })).unwrap();
+        let plan = plans::create_plan(pool, &input.validate().unwrap()).await.unwrap();
+        plans::change_subscription(pool, user, &SubscriptionChange { plan_id: plan.id, quota_override: None, override_until: None, note: None }, user).await.unwrap();
+    }
+
+    async fn runs_on(pool: &PgPool, user: Uuid, purpose: ModelPurpose) -> String {
+        resolve_llm_model_config_for(pool, user, &SETTINGS_KEY, purpose).await.model_id
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn each_plan_runs_each_job_on_its_own_model(pool: PgPool) {
+        let (free, paid) = (insert_user(&pool).await, insert_user(&pool).await);
+        let _everyones = model(&pool, free, "everyones-chat").await;
+        let coder = model(&pool, free, "everyones-coder").await;
+        set_admin_model_role(&pool, ModelRole::Coding, Some(coder)).await.unwrap();
+        let (chat, coding, design) = (model(&pool, free, "paid-chat").await, model(&pool, free, "paid-coder").await, model(&pool, free, "paid-design").await);
+        put_on(&pool, paid, "paid", PlanModels { chat: Some(chat), coding: Some(coding), design: Some(design), ..PlanModels::default() }).await;
+
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Chat).await, "paid-chat", "the plan's own model needs no place in its list");
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Memory).await, "paid-chat");
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Coding).await, "paid-coder");
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Design).await, "paid-design");
+        assert_eq!(runs_on(&pool, free, ModelPurpose::Chat).await, "everyones-chat");
+        assert_eq!(runs_on(&pool, free, ModelPurpose::Coding).await, "everyones-coder");
+
+        set_user_llm_selection_admin(&pool, paid, chat).await.unwrap();
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Chat).await, "paid-chat", "they may pick it too");
+
+        set_admin_llm_model_enabled(&pool, chat, false).await.unwrap().unwrap().unwrap();
+        delete_admin_llm_model(&pool, coding).await.unwrap();
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Chat).await, "everyones-chat", "one that's switched off leaves the default");
+        assert_eq!(runs_on(&pool, paid, ModelPurpose::Coding).await, "everyones-coder", "and so does a deleted one");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn in_a_shared_project_the_owners_plan_decides(pool: PgPool) {
+        let (owner, guest) = (insert_user(&pool).await, insert_user(&pool).await);
+        model(&pool, owner, "everyones-chat").await;
+        let (chat, coding) = (model(&pool, owner, "owners-chat").await, model(&pool, owner, "owners-coder").await);
+        put_on(&pool, owner, "paid", PlanModels { chat: Some(chat), coding: Some(coding), ..PlanModels::default() }).await;
+        let session = chat_model::chat(&pool).await;
+        sqlx::query("INSERT INTO projects (user_id, session_id, name) VALUES ($1, $2, 'Kasir')").bind(owner).bind(session).execute(&pool).await.unwrap();
+
+        for (purpose, model) in [(ModelPurpose::Chat, "owners-chat"), (ModelPurpose::Coding, "owners-coder")] {
+            assert_eq!(resolve_llm_model_config_in_session_for(&pool, guest, session, &SETTINGS_KEY, purpose).await.model_id, model);
+        }
+        assert_eq!(runs_on(&pool, guest, ModelPurpose::Chat).await, "everyones-chat");
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn a_plans_files_model_opens_what_the_default_one_cant(pool: PgPool) {
+        let (free, paid) = (insert_user(&pool).await, insert_user(&pool).await);
+        model(&pool, free, "text-only").await;
+        let reader = model(&pool, free, "gpt-4o").await;
+        put_on(&pool, paid, "paid", PlanModels { files: Some(reader), ..PlanModels::default() }).await;
+        let opens = |user| nomi_server::bootstrap::can_open_for_user(&pool, user, &SETTINGS_KEY, "image/png");
+        assert!(opens(paid).await);
+        assert!(!opens(free).await);
+    }
+}
