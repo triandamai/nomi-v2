@@ -799,7 +799,7 @@ export type ProjectShowcaseUpdateInput = {
 	description?: string | null;
 };
 /** One public app in `GET /api/showcase`. */
-export type ShowcaseApp = { id: string; name: string; blurb: string | null; url: string; stack: string; team: string | null; showcased_at: string };
+export type ShowcaseApp = { id: string; name: string; blurb: string | null; url: string; stack: string; team: string | null; category?: string; thumbnail?: string | null; remixable?: boolean; showcased_at: string };
 
 export type SeoAuditCheckStatus = 'pass' | 'warn' | 'fail' | 'info';
 export type SeoAuditCheck = {

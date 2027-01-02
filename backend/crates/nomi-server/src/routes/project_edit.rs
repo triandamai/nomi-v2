@@ -139,7 +139,10 @@ pub async fn remix(
     Path(project_id): Path<Uuid>,
     req: Option<Json<CopyRequest>>,
 ) -> Result<(StatusCode, Json<CreateProjectSessionResponse>), ApiError> {
-    let shown: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND showcase AND shipyard_app IS NOT NULL)")
+    let shown: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT 1 FROM projects p WHERE p.id = $1 AND p.showcase AND {})",
+        crate::routes::showcase::ON_A_HOST
+    ))
         .bind(project_id)
         .fetch_one(&state.pool)
         .await

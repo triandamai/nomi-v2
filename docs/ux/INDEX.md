@@ -42,7 +42,7 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 | [HOME-03](flows/HOME-03-command-palette.md) | Jump anywhere with ⌘K | `/(app)` | `building` |
 | [HOME-04](flows/HOME-04-switch-workspace.md) | Switch between personal and client workspaces | `/(app)`, `/(app)/settings/workspaces` | `building` |
 | [HOME-05](flows/HOME-05-custom-crew.md) | Create and tune my own crew member | `/(app)/settings/crew` | `building` |
-| [HOME-06](flows/HOME-06-explore-and-remix.md) | Preview an example or remix a community app | `/(app)`, `/(app)/projects/[id]` | `proposed` |
+| [HOME-06](flows/HOME-06-explore-and-remix.md) | Start from a template or remix a community app | `/(app)`, `/(app)/projects/[id]` | `building` |
 
 ## CHAT — Chat with the crew
 

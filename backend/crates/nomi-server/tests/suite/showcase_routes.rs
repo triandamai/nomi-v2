@@ -247,3 +247,87 @@ async fn the_showcase_names_the_persons_public_profile(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["profile_url"], "nomi.build/@ana_k");
 }
+
+/// Published by Nomi itself (Cloud Run), which Shipyard knows nothing about.
+async fn publish_on_cloud_run(pool: &PgPool, project_id: Uuid, name: &str, url: &str) {
+    sqlx::query("UPDATE projects SET deploy_provider = 'cloud_run', cloud_run_service = $2, shipyard_app = NULL, name = $3 WHERE id = $1")
+        .bind(project_id)
+        .bind(format!("app-{project_id}"))
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO project_publishes (project_id, environment, status, url, manifest, deploy_provider) VALUES ($1, 'production', 'succeeded', $2, '{}', 'cloud_run')")
+        .bind(project_id)
+        .bind(url)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_on_cloud_run_can_be_shown_and_remixed(pool: PgPool) {
+    let shipyard = MockServer::start().await;
+    let router = build_router(test_state(pool.clone(), &shipyard));
+    let owner = register(router.clone(), "ana@example.com", json!({ "mode": "create", "name": "Acme" })).await;
+    let project = new_project(router.clone(), &owner).await;
+    let uri = format!("/api/projects/{project}/showcase");
+
+    // A service but nothing published yet: not on show.
+    sqlx::query("UPDATE projects SET deploy_provider = 'cloud_run', cloud_run_service = 'app-early' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    let (status, _) = request(router.clone(), "PUT", &uri, Some(&owner), Some(json!({ "showcase": true }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    publish_on_cloud_run(&pool, project, "Kasir", "https://kasir.nomiapp.example").await;
+    let (status, body) = request(router.clone(), "PUT", &uri, Some(&owner), Some(json!({ "showcase": true, "remixable": true }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!((body["showcase"].as_bool(), body["url"].as_str()), (Some(true), Some("https://kasir.nomiapp.example")));
+
+    let (_, apps) = request(router.clone(), "GET", "/api/showcase", None, None).await;
+    assert_eq!(apps[0]["name"], "Kasir");
+    assert_eq!(apps[0]["url"], "https://kasir.nomiapp.example");
+
+    // Another project can't claim the same address.
+    let other = new_project(router.clone(), &owner).await;
+    publish_on_cloud_run(&pool, other, "Copycat", "https://kasir.nomiapp.example").await;
+    let (status, _) = request(router.clone(), "PUT", &format!("/api/projects/{other}/showcase"), Some(&owner), Some(json!({ "showcase": true }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, copy) = request(router, "POST", &format!("/api/showcase/{project}/remix"), Some(&owner), None).await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_list_carries_what_a_card_shows(pool: PgPool) {
+    let shipyard = MockServer::start().await;
+    let router = build_router(test_state(pool.clone(), &shipyard));
+    let owner = register(router.clone(), "ana@example.com", json!({ "mode": "create", "name": "Acme" })).await;
+    let dressed = new_project(router.clone(), &owner).await;
+    let plain = new_project(router.clone(), &owner).await;
+    publish_on_cloud_run(&pool, dressed, "proj-1", "https://senja.nomiapp.example").await;
+    publish_on_cloud_run(&pool, plain, "Plain", "https://plain.nomiapp.example").await;
+    for (project, body) in [
+        (plain, json!({ "showcase": true })),
+        (dressed, json!({ "showcase": true, "name": "Kopi Senja", "subtitle": "Menu and till", "category": "Food & Beverage", "remixable": true })),
+    ] {
+        let (status, body) = request(router.clone(), "PUT", &format!("/api/projects/{project}/showcase"), Some(&owner), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    sqlx::query("UPDATE projects SET showcase_screenshots = $2 WHERE id = $1")
+        .bind(dressed)
+        .bind(json!([{ "id": "a", "url": "/hooks/sites/x/showcase/a.png", "alt": null }, { "id": "b", "url": "/hooks/sites/x/showcase/b.png", "alt": null }]))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, apps) = request(router, "GET", "/api/showcase", None, None).await;
+    let of = |id: Uuid| apps.as_array().unwrap().iter().find(|a| a["id"] == id.to_string()).unwrap().clone();
+    let card = of(dressed);
+    assert_eq!(card["name"], "Kopi Senja");
+    assert_eq!(card["blurb"], "Menu and till");
+    assert_eq!(card["category"], "Food & Beverage");
+    assert_eq!(card["thumbnail"], "/hooks/sites/x/showcase/a.png");
+    assert_eq!(card["remixable"], true);
+    let card = of(plain);
+    assert_eq!((&card["name"], &card["category"], &card["thumbnail"], &card["remixable"]), (&json!("Plain"), &json!("Other"), &Value::Null, &json!(false)));
+}
