@@ -6,6 +6,27 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+/// The model a plan runs each kind of work on. `None` is the one set for everyone.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, sqlx::FromRow)]
+#[serde(default)]
+pub struct PlanModels {
+    #[sqlx(rename = "chat_model_id")]
+    pub chat: Option<Uuid>,
+    /// Opens the files the chat model can't.
+    #[sqlx(rename = "files_model_id")]
+    pub files: Option<Uuid>,
+    #[sqlx(rename = "coding_model_id")]
+    pub coding: Option<Uuid>,
+    #[sqlx(rename = "design_model_id")]
+    pub design: Option<Uuid>,
+    /// Looks at pictures for Sora.
+    #[sqlx(rename = "design_pictures_model_id")]
+    pub design_pictures: Option<Uuid>,
+    /// Makes pictures: a picture service's model, not one of the chat models.
+    #[sqlx(rename = "make_pictures_model")]
+    pub make_pictures: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, sqlx::FromRow)]
 pub struct PlanRow {
     pub id: Uuid,
@@ -39,6 +60,9 @@ pub struct PlanRow {
     /// A cheaper monthly price in rupiah, while `promo_ends_at` is in the future (or unset).
     pub promo_price_idr: Option<i64>,
     pub monthly_pictures: i32,
+    #[sqlx(flatten)]
+    #[serde(default)]
+    pub models: PlanModels,
 }
 
 impl PlanRow {
@@ -60,6 +84,7 @@ const PLAN_COLUMNS: &str = "id, slug, name, description, monthly_tokens, price_l
      promo_price_label, promo_ends_at, is_default, is_active, sort_order, max_projects, max_orgs, max_org_members, \
      max_custom_crew, max_storage_mb, custom_domain, sandbox_size, all_models, \
      price_idr, promo_price_idr, monthly_pictures, \
+     chat_model_id, files_model_id, coding_model_id, design_model_id, design_pictures_model_id, make_pictures_model, \
      ARRAY(SELECT model_id FROM plan_models WHERE plan_id = plans.id ORDER BY model_id) AS model_ids";
 
 /// What an admin fills in for a plan.
@@ -108,6 +133,9 @@ pub struct PlanInput {
     pub promo_price_idr: Option<i64>,
     #[serde(default)]
     pub monthly_pictures: Option<i32>,
+    /// Left out: as they are.
+    #[serde(default)]
+    pub models: Option<PlanModels>,
 }
 
 fn default_tone() -> String {
@@ -155,6 +183,9 @@ impl PlanInput {
         }
         if negative(self.promo_price_idr) {
             return Err("prices can't be negative");
+        }
+        if let Some(models) = &mut self.models {
+            models.make_pictures = blank_to_none(models.make_pictures.take());
         }
         self.model_ids.sort();
         self.model_ids.dedup();
@@ -225,6 +256,9 @@ pub async fn create_plan(pool: &PgPool, input: &PlanInput) -> Result<PlanRow, sq
     .fetch_one(&mut *tx)
     .await?;
     save_models(&mut tx, id, &input.model_ids).await?;
+    if let Some(models) = &input.models {
+        save_job_models(&mut tx, id, models).await?;
+    }
     tx.commit().await?;
     get_plan(pool, id).await?.ok_or(sqlx::Error::RowNotFound)
 }
@@ -270,6 +304,9 @@ pub async fn update_plan(pool: &PgPool, id: Uuid, input: &PlanInput) -> Result<O
         return Ok(None);
     }
     save_models(&mut tx, id, &input.model_ids).await?;
+    if let Some(models) = &input.models {
+        save_job_models(&mut tx, id, models).await?;
+    }
     tx.commit().await?;
     get_plan(pool, id).await
 }
@@ -282,6 +319,23 @@ async fn save_models(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, plan_id: Uu
         .bind(model_ids)
         .execute(&mut **tx)
         .await?;
+    Ok(())
+}
+
+async fn save_job_models(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, plan_id: Uuid, models: &PlanModels) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE plans SET chat_model_id = $2, files_model_id = $3, coding_model_id = $4, design_model_id = $5, \
+             design_pictures_model_id = $6, make_pictures_model = $7 WHERE id = $1",
+    )
+    .bind(plan_id)
+    .bind(models.chat)
+    .bind(models.files)
+    .bind(models.coding)
+    .bind(models.design)
+    .bind(models.design_pictures)
+    .bind(&models.make_pictures)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -511,6 +565,7 @@ mod tests {
             price_idr: None,
             promo_price_idr: None,
             monthly_pictures: None,
+            models: None,
         }
     }
 

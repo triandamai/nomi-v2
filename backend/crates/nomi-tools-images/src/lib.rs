@@ -24,6 +24,8 @@ pub const ENV_BASE_URL: &str = "GEMINI_BASE_URL";
 pub const GOOGLE_MODEL: &str = "gemini-nano-banana-2.1";
 pub const MUSE: &str = "meta/muse-image-2";
 pub const NANO_BANANA: &str = "google/gemini-nano-banana-2.1";
+/// What an admin can choose from, with the names they see.
+pub const OFFERED_MODELS: [(&str, &str); 2] = [(MUSE, "Muse Image 2"), (NANO_BANANA, "Nano Banana 2.1")];
 pub const DEFAULT_MODEL: &str = MUSE;
 pub const OPENROUTER_SECRET_NAME: &str = "openrouter_api_key";
 /// The sizes asked for; 1K is about 1024 px on the long side.
@@ -88,6 +90,17 @@ pub fn server_key(variable: &str) -> Option<String> {
 pub async fn ready_makers(conn: &mut PgConnection) -> Vec<Maker> {
     let (settings, secrets) = settings(conn).await;
     makers(&settings, &secrets, server_key)
+}
+
+/// `makers` with `model` first, when a plan has one of its own and there's a key for it.
+pub async fn with_first(conn: &mut PgConnection, makers: Vec<Maker>, model: Option<&str>) -> Vec<Maker> {
+    let Some(model) = model.filter(|model| makers.first().is_some_and(|maker| maker.model != *model)) else { return makers };
+    let (settings, secrets) = settings(conn).await;
+    let found = maker::makers(&ImageSettings { model: model.to_string(), ..settings }, &secrets, server_key);
+    match found.into_iter().next().filter(|maker| maker.model == model) {
+        Some(first) => std::iter::once(first).chain(makers.into_iter().filter(|maker| maker.model != model)).collect(),
+        None => makers,
+    }
 }
 
 pub async fn is_ready(conn: &mut PgConnection) -> bool {

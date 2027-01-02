@@ -134,6 +134,19 @@ pub async fn admin_list(State(state): State<AppState>, AuthClaims(claims): AuthC
     Ok(Json(out))
 }
 
+/// What's wrong with the models chosen for the plan's jobs, if anything.
+async fn check_models(state: &AppState, input: &PlanInput) -> Result<(), ApiError> {
+    let Some(models) = &input.models else { return Ok(()) };
+    if models.make_pictures.as_deref().is_some_and(|model| nomi_tools_images::OFFERED_MODELS.iter().all(|(id, _)| *id != model)) {
+        return Err((StatusCode::BAD_REQUEST, "pick a picture model from the list"));
+    }
+    let known: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM admin_llm_models").fetch_all(&state.pool).await.map_err(internal)?;
+    if [models.chat, models.files, models.coding, models.design, models.design_pictures].into_iter().flatten().any(|id| !known.contains(&id)) {
+        return Err((StatusCode::BAD_REQUEST, "one of the models was removed; reload the page and pick another"));
+    }
+    Ok(())
+}
+
 fn unique_violation(e: &sqlx::Error) -> bool {
     matches!(e, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505"))
 }
@@ -142,6 +155,7 @@ fn unique_violation(e: &sqlx::Error) -> bool {
 pub async fn admin_create(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(input): Json<PlanInput>) -> Result<(StatusCode, Json<PlanRow>), ApiError> {
     require(&claims, "write")?;
     let input = input.validate().map_err(|m| (StatusCode::BAD_REQUEST, m))?;
+    check_models(&state, &input).await?;
     match plans::create_plan(&state.pool, &input).await {
         Ok(plan) => Ok((StatusCode::CREATED, Json(plan))),
         Err(e) if unique_violation(&e) => Err((StatusCode::CONFLICT, "another plan already uses that slug")),
@@ -158,6 +172,7 @@ pub async fn admin_update(
 ) -> Result<Json<PlanRow>, ApiError> {
     require(&claims, "write")?;
     let input = input.validate().map_err(|m| (StatusCode::BAD_REQUEST, m))?;
+    check_models(&state, &input).await?;
     match plans::update_plan(&state.pool, id, &input).await {
         Ok(Some(plan)) => {
             crate::shipyard::spawn_sync_plan_orgs_quota(state.pool.clone(), state.http_client.clone(), state.shipyard.clone(), plan.id);
@@ -349,6 +364,7 @@ mod tests {
             price_idr: None,
             promo_price_idr: None,
             monthly_pictures: 10,
+            models: Default::default(),
         }
     }
 
