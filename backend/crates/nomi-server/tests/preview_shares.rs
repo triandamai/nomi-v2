@@ -452,6 +452,13 @@ async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
     let passed_on = shop.running.received_requests().await.unwrap();
     assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-router"), "the key never reaches an app");
 
+    // A proxy in front of Nomi puts its own name in x-forwarded-host, so the router says it in a header of its own too.
+    let behind_a_proxy = [("x-forwarded-host", "api.nomi.test"), ("x-nomi-opened", opened.as_str()), ("x-nomi-router", key.as_str())];
+    let (status, _, _) = shop.knock(&nomi, "GET", "/", &behind_a_proxy, "").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = shop.knock(&nomi, "GET", "/", &behind_a_proxy[..2], "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "anyone can say that; only the router is believed");
+
     for headers in [vec![("x-forwarded-host", opened.as_str())], vec![("x-forwarded-host", opened.as_str()), ("x-nomi-router", "guess")]] {
         let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
         assert!(!page.contains("Kasir Kopi Senja"), "an app never opens at Nomi's own address: {page}");
@@ -469,13 +476,13 @@ async fn a_link_opens_when_a_proxy_rewrites_the_forwarded_host(pool: PgPool) {
     let key = nomi_server::share_door::router_key(&nomi_test_support::TEST_SETTINGS_KEY);
     let rewritten = ("x-forwarded-host", "api.nomi.test");
 
-    let (status, _, page) = shop.knock(&nomi, "GET", "/", &[rewritten, ("x-nomi-opened-host", &opened), ("x-nomi-router", &key)], "").await;
+    let (status, _, page) = shop.knock(&nomi, "GET", "/", &[rewritten, ("x-nomi-opened", &opened), ("x-nomi-router", &key)], "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.starts_with(PAGE), "{page}");
     let passed_on = shop.running.received_requests().await.unwrap();
-    assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-opened-host"), "what the router says never reaches an app");
+    assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-opened"), "what the router says never reaches an app");
 
-    for headers in [vec![rewritten, ("x-nomi-opened-host", opened.as_str())], vec![rewritten, ("x-nomi-opened-host", opened.as_str()), ("x-nomi-router", "guess")]] {
+    for headers in [vec![rewritten, ("x-nomi-opened", opened.as_str())], vec![rewritten, ("x-nomi-opened", opened.as_str()), ("x-nomi-router", "guess")]] {
         let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
         assert!(!page.contains("Kasir Kopi Senja"), "only Nomi's router may say which link was opened: {page}");
     }

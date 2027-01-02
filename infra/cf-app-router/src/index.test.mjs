@@ -192,12 +192,13 @@ describe('cf-app-router fetch handler', () => {
 			assert.equal(seen[0].redirect, 'manual');
 			assert.equal(seen[0].headers.get('x-forwarded-host'), `dev-${token}.nomiapp.web.id`);
 			assert.equal(seen[0].headers.get('x-nomi-router'), 'live-key');
+			assert.equal(seen[0].headers.get('x-nomi-opened'), `dev-${token}.nomiapp.web.id`);
 			assert.equal(seen[0].headers.get('x-forwarded-for'), '203.0.113.7');
 		});
 
 		it('says the address in a header of its own, which a proxy on the way leaves alone', async () => {
-			const { seen } = await open(`dev-${token}.nomiapp.web.id`, { headers: { 'x-nomi-opened-host': 'guess.example' } });
-			assert.equal(seen[0].headers.get('x-nomi-opened-host'), `dev-${token}.nomiapp.web.id`);
+			const { seen } = await open(`dev-${token}.nomiapp.web.id`, { headers: { 'x-nomi-opened': 'guess.example' } });
+			assert.equal(seen[0].headers.get('x-nomi-opened'), `dev-${token}.nomiapp.web.id`);
 		});
 
 		it('sends staging links to staging', async () => {
