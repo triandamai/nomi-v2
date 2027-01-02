@@ -586,6 +586,31 @@ mod tests {
     }
 
     #[test]
+    fn giant_letters_are_a_plain_sans_and_no_font_is_handed_out_by_name() {
+        for rendered in bundles_for_koda_and_sora() {
+            let typography = rendered.split("# Typography\n").nth(1).expect("typography is always there").split("\n# ").next().unwrap();
+            for part in ["above about 100 px use a plain sans", "no coloured full stop", "never touch", "never italic", "narrow serif", "from the style", "brings its own line height", "`leading-[0.9]`", "never tighter than `-0.03em`"] {
+                assert!(typography.contains(part), "{part} is missing: {typography}");
+            }
+        }
+        assert!(render_for_brief(&CraftContext { style: Some(Style::Editorial), ..minimalist_ctx(Audience::Koda) }).contains("line height 0.8-1"));
+        for style in [Style::Editorial, Style::Elegant] {
+            let rendered = render_for_brief(&CraftContext { style: Some(style), ..minimalist_ctx(Audience::Koda) });
+            for font in ["Libre Caslon", "Gloock", "Bodoni", "Newsreader", "Fraunces", "Cormorant"] {
+                assert!(!rendered.contains(font), "{font} would come back in every build");
+            }
+        }
+    }
+
+    #[test]
+    fn no_recipe_sets_heavy_or_serif_letters_so_tight_that_they_touch() {
+        for (style, spacing) in [(Style::Bold, "letter spacing -1 to -3%"), (Style::Soft, "letter spacing -1 to -3%")] {
+            let rendered = render_for_brief(&CraftContext { style: Some(style), ..minimalist_ctx(Audience::Koda) });
+            assert!(rendered.contains(spacing), "{style:?} has no safe letter spacing");
+        }
+    }
+
+    #[test]
     fn the_elegant_style_reaches_koda_and_sora_only_when_asked_for() {
         let asked = CraftContext { style: Some(Style::Elegant), ..minimalist_ctx(Audience::Koda) };
         assert!(names(&asked).contains(&"elegant") && !names(&asked).contains(&"minimalist"));
@@ -595,7 +620,7 @@ mod tests {
         assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&"elegant"));
         let rendered = render_for_brief(&asked);
         let style = rendered.split("# Elegant\n").nth(1).expect("the style is there").split("\n# ").next().unwrap();
-        for part in ["One thing leads", "20-90 words", "thick and thin strokes", "neutral grey", "Black with gold", "never hide a price", "accessibility"] {
+        for part in ["One thing leads", "20-90 words", "fine sans", "`cut_out`", "a photo in a box on the right", "never another colour's photo", "neutral grey", "Black with gold", "never hide a price", "accessibility"] {
             assert!(style.contains(part), "{part} is missing: {style}");
         }
         for brand in ["Everlane", "Rosewood", "Oura", "Leica", "Loewe", "Kopi Kenangan", "Heatherwick"] {

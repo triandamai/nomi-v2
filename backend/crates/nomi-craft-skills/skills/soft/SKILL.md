@@ -21,7 +21,7 @@ Two light colours melt into each other like the sky just after sunrise. The real
   - the line is centred on the sky and the thing people use, such as the booking or today's menu, rises from the foot on one white surface with 24-32 px corners.
 
 ## Letters
-- A light, warm serif in regular weight for the line (Newsreader, Source Serif 4, Literata), or a round quiet sans (Figtree, Onest). 60-96 px on a laptop, line height 1-1.08, letter spacing -2 to -4%.
+- A light, warm serif in regular weight for the line (Newsreader, Source Serif 4, Literata), or a round quiet sans (Figtree, Onest). 60-96 px on a laptop, line height 1-1.08, letter spacing -1 to -3%.
 - Near-black or a very deep tone of the sky. Everything else in one quiet sans of 16-20 px.
 
 ## Photos and colour

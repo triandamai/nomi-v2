@@ -1376,6 +1376,15 @@ mod tests {
     }
 
     #[test]
+    fn a_new_app_opens_in_the_colours_it_was_designed_in() {
+        for stack in ["sveltekit", "sveltekit-relay"] {
+            let template = default_scaffold(stack).unwrap();
+            let layout = &template.files.iter().find(|f| f.path == "src/routes/+layout.svelte").unwrap().content;
+            assert!(layout.contains("<ModeWatcher defaultMode=\"light\" />"), "{stack} turns dark by itself on a dark phone: {layout}");
+        }
+    }
+
+    #[test]
     fn the_admin_pages_export_only_what_sveltekit_allows() {
         const ALLOWED: [&str; 8] = ["load", "actions", "prerender", "ssr", "csr", "trailingSlash", "config", "entries"];
         let routes: Vec<_> = admin_dashboard_default().files.into_iter().filter(|f| f.path.contains("/+") && f.path.ends_with(".ts")).collect();
