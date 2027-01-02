@@ -199,6 +199,59 @@ async fn deleting_a_project_in_the_bucket_pages_through_every_key() {
 }
 
 #[tokio::test]
+async fn delete_prefix_falls_back_to_single_deletes_when_batch_delete_returns_bad_response() {
+    let s3 = FakeS3::start().await;
+    s3.state.lock().unwrap().batch_delete_bad_response = true;
+    let store = build_project_store(Some(s3.config().await));
+    store.put_object("p1/a.ts", "a", "text/plain").await.unwrap();
+    store.put_object("p1/b.ts", "b", "text/plain").await.unwrap();
+    store.put_object("p2/keep.ts", "keep", "text/plain").await.unwrap();
+
+    store.delete_prefix("p1").await.unwrap();
+    assert_eq!(s3.keys(), vec!["projects/p2/keep.ts".to_string()]);
+}
+
+#[tokio::test]
+async fn get_bytes_retries_once_when_s3_body_stream_breaks() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        for attempt in 0..2 {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = sock.read(&mut buf).await;
+            if attempt == 0 {
+                // Advertise 100 bytes then close early so ByteStream::collect() fails.
+                let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\npartial").await;
+            } else {
+                let _ = sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello").await;
+            }
+            let _ = sock.shutdown().await;
+        }
+    });
+
+    let uri = format!("http://{addr}");
+    let cfg = build_from(move |field| match field {
+        "bucket" => Some(BUCKET.to_string()),
+        "access_key_id" => Some("AKIDTEST".to_string()),
+        "secret_access_key" => Some("secret".to_string()),
+        "endpoint_url" => Some(uri.clone()),
+        "region" => Some("auto".to_string()),
+        _ => None,
+    })
+    .await
+    .unwrap();
+    let store = BlobStore::S3(cfg);
+
+    let bytes = store.get_bytes("attachments/u1/f1").await.unwrap();
+    assert_eq!(bytes, Some(b"hello".to_vec()));
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn reloading_moves_every_clone_to_the_bucket_and_back() {
     let s3 = FakeS3::start().await;
     let store = build_project_store(None);
