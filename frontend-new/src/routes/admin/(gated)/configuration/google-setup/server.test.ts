@@ -20,17 +20,17 @@ describe('setting Google Cloud up', () => {
 		expect(reading.api.calls[0]).toMatchObject({ method: 'GET', url: 'http://api.test/api/admin/configuration/hosting/google' });
 	});
 
-	it('starts with the size and key that were given, and nothing else', async () => {
-		const starting = asking(() => json(status, 202), { database: 'standard', registry_key: ' key ', provider: 'fly' });
+	it('starts with the key that was given, and nothing else', async () => {
+		const starting = asking(() => json(status, 202), { database: 'standard', registry_key: ' key ' });
 		expect(await (await POST(starting.event)).json()).toEqual(status);
 		expect(starting.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/admin/configuration/hosting/google/setup' });
-		expect(starting.api.calls[0].body).toEqual({ database: 'standard', registry_key: 'key' });
+		expect(starting.api.calls[0].body).toEqual({ registry_key: 'key' });
 	});
 
-	it('takes the small server when none is named', async () => {
+	it('leaves an empty key out', async () => {
 		const starting = asking(() => json(status, 202), { registry_key: '' });
 		await POST(starting.event);
-		expect(starting.api.calls[0].body).toEqual({ database: 'small' });
+		expect(starting.api.calls[0].body).toEqual({});
 	});
 
 	it('passes a refusal on', async () => {

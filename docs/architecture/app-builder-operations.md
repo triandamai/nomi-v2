@@ -7,23 +7,49 @@ Not yet done against real accounts: every procedure here was run against stand-i
 Cloudflare, Fly.io and the registry in the automated tests. Do the [rehearsal](#rehearsal) on
 staging before pointing production at Cloud Run.
 
+## From a new app to a deployed one
+
+What's supposed to happen, and where. Anything that does something else is a bug.
+
+1. **A person makes an app.** It's a project in Nomi; its files are in Nomi's storage.
+2. **They open it.** The project gets one sandbox, shared by everyone who opens it. Nothing runs in
+   the browser. A sandbox that sleeps wakes up when someone opens the project.
+3. **They build it with the crew.** An app that talks to Postgres gets its own development database
+   and login on the **shared database** (Admin → App databases). One with a Relay backend uses the
+   shared development Relay.
+4. **They share the preview** at `dev-*.<apps domain>`. It opens while the sandbox runs; otherwise a
+   page says the owner has to open the app.
+5. **They deploy.** Google Cloud Build builds the image and pushes it to the registry. The app gets
+   its own published database and login, also on the shared database, and its migrations run there. The
+   app and Relay run on Cloud Run and both connect to that database. Relay is one service all
+   published apps share; the first deploy that needs it sets it up and then carries on.
+6. **It's live** at `<project-slug>-*.<apps domain>`, through the router Worker.
+
+Development and published data are never in the same database, only on the same server. Nomi makes no
+database server, and nothing falls back to Shipyard.
+
+The shared database has to accept connections from the internet: Cloud Run has no fixed address. Put
+`?sslmode=require` on both addresses if the server has TLS, so passwords and data are always encrypted
+on the way. Its direct address needs a login with `CREATEDB` and `CREATEROLE`. An app's login may hold
+32 connections and Relay's 40, so check the server's `max_connections`. Two Nomis (staging and
+production) can't keep their Relay on one server; the second says so and stops.
+
 ## Set Google up from Admin
 
-Admin → Configuration → App hosting → Google Cloud Run → **Set up Google Cloud** does most of the three
-Google sections below. Before it: a Google Cloud project with billing, a service account for Nomi with a
-JSON key, saved there with the region; Cloudflare's account and token; and where Relay's images are.
+Admin → Configuration → App hosting → Google Cloud Run → **Set up Google Cloud** does most of the
+Google sections below. Before it: the shared database under App databases; a Google Cloud project with
+billing, a service account for Nomi with a JSON key, saved there with the region; Cloudflare's account
+and token; and where Relay's images are.
 
 1. Copy the command it shows into Cloud Shell. It turns the APIs on, makes `nomi-builder` and gives
    Nomi's service account its roles, some of them only for the setup. Nomi never holds the right to
    hand out rights, so a person does this.
-2. Paste the key of the registry Relay's images are in, choose the database server's size and start.
-   It finds the router's KV, makes the build bucket, the `nomi-images` repository, the private network,
-   the `nomi-apps` database server and the shared Relay, and saves each in the settings.
+2. Paste the key of the registry Relay's images are in and start. It finds the router's KV, makes the
+   build bucket and the `nomi-images` repository, checks the shared database, and sets Relay up.
 3. When it's ready, run the second command, which takes the setup's extra roles back.
 
-What's set already is left alone, so a setup that stopped goes on from there. The database server lets
-in only the address Nomi calls out from when it's made; if that changes, add the new one in Google Cloud.
-The steps below say what it makes, and how to do it by hand.
+What's set already is left alone, so a setup that stopped goes on from there. The steps below say what
+it makes, and how to do it by hand.
 
 ## Set up Cloud Run
 
@@ -61,7 +87,10 @@ addresses) and says what's missing for each. Run it after every change here, bef
 Projects already published elsewhere move on their next publish. Their data doesn't: an app whose
 database or Relay backend is already on Shipyard keeps it there.
 
-## Put databases at Google
+## Optional: databases at Google instead
+
+Not needed: published apps use the shared database. Saving a Cloud SQL address under App hosting makes
+new ones go there instead.
 
 One Cloud SQL server holds a database and login per published app, and one for Relay. Nomi makes them.
 
@@ -88,16 +117,16 @@ Projects with a Relay backend share one Relay for what they publish, each with i
 logins. It's one instance that never sleeps, so it costs money all the time, and an update interrupts
 it briefly.
 
-1. Put databases at Google first.
+1. Save the shared database under App databases.
 2. Release Relay 0.1.6 or newer and see both images in the registry (`relay-service.yml` pushes them
    from `main` and from production tags). Admin → Configuration → Relay → Image version is 0.1.6 when
    it's empty; an older version saved there has to be changed.
    Setting a version that isn't pushed yet stops every new backend with "not found".
-3. The same page → **Backend for published apps** → **Set up**. It takes a few minutes and says which
-   step it's on. Setting it up again updates it and keeps its keys.
+3. The same page → **Backend for published apps** → **Set up**, or let the first deploy do it. It takes a
+   few minutes and says which step it's on. Setting it up again updates it and keeps its keys.
 
-Until this is done, an app with a backend doesn't publish while Cloud Run is the active provider; its
-publish says what's missing. Nothing falls back to Shipyard.
+While the database, the images or Google isn't set, an app with a backend doesn't publish; its publish
+says what's missing. Nothing falls back to Shipyard.
 
 A project joins at its next publish if it has no live backend yet, or only one at Shipyard that failed
 before any version went online. Secrets Nomi keeps at Google come
@@ -117,14 +146,16 @@ Cloud Build installs and builds published apps, so neither Nomi's server nor Shi
    and Google Cloud Build as the primary runner. Leave another runner on as the fallback, or switch
    them all off to build only at Google.
 
-## Set up development databases
+## Set up the shared database
 
-Private workspaces give each app that uses Postgres a database of its own on one shared server.
+Every app that uses Postgres gets databases of its own on one shared server: one for development and
+one once it's published. Relay for published apps keeps its data there too.
 
-1. At Sumopod, create a server for development only. Nothing else belongs on it.
+1. At Sumopod, create a server for Nomi's apps only. Nothing else belongs on it. Turn its backups on:
+   published apps' data is there.
 2. Use a login that can create databases and logins (`CREATEDB CREATEROLE`). It doesn't have to be a
    superuser. PostgreSQL 13 or newer.
-3. Admin → Configuration → App databases: the shared development direct address, and the pooler's if
+3. Admin → Configuration → App databases: the shared database's direct address, and the pooler's if
    there is one.
    The server needs a public IPv4 address or name; workspaces are allowed to reach it by themselves.
 4. Start a workspace with an app that uses Postgres. `SELECT name, server, ready_at FROM
@@ -133,19 +164,21 @@ Private workspaces give each app that uses Postgres a database of its own on one
 New logins can still connect to the server's own `postgres` database, which is empty. To close it too:
 `REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;`.
 
-Changing the server gives every app a new, empty database at its next start. Databases on the old
-server are not dropped; delete that server at Sumopod, then
+Changing the server gives every app a new, empty development database at its next start. Published
+apps keep the database they have, on the old server. Databases on the old
+server are not dropped; once no published app is on it, delete that server at Sumopod, then
 `DELETE FROM workspace_databases WHERE server = '<old host:port>';`.
 
-## Give an app its database
+## Optional: give one app a database somewhere else
 
-Sumopod has no documented API for databases, so a person makes them.
+Nomi makes each app's database on the shared server at its first publish. Do this only for an app
+that has to keep its data elsewhere, before that publish.
 
 1. At Sumopod, create a database and a login for this app only.
 2. Admin → Configuration → App databases → **Add a database**: the app, `production`, the
    transaction pooler address and the direct address. Nomi connects to both before saving, and
    refuses the shared development database and one another app uses.
-3. The app can be published. Until then publishing an app that keeps data says it needs one.
+3. Publish the app.
 
 To change a password, change it at Sumopod, add the same app again, and publish the app. The running
 version keeps the old address until then.

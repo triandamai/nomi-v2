@@ -62,12 +62,12 @@ test('one button sets Google Cloud up, after saying what it costs', async ({ pag
 	await setup.getByLabel('Registry key').fill('registry-key-value');
 	await start.click();
 	const dialog = page.getByRole('dialog');
-	await expect(dialog).toContainText('$77 a month');
+	await expect(dialog).toContainText('No database is made');
 	await dialog.getByRole('button', { name: 'Set up Google Cloud' }).click();
 	const steps = setup.getByRole('list', { name: 'Setup steps' }).getByRole('listitem');
 	await expect(steps.filter({ hasText: 'Image registry' })).toContainText('Ready');
-	await expect(steps.filter({ hasText: 'Databases' })).toContainText('Working on it');
-	await expect(steps.filter({ hasText: 'App backend' })).toContainText('Waiting');
+	await expect(steps.filter({ hasText: 'Databases' })).toContainText('Ready');
+	await expect(steps.filter({ hasText: 'App backend' })).toContainText('Working on it');
 	await expect(setup.getByText('registry-key-value')).toHaveCount(0);
 });
 

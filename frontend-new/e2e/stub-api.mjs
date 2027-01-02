@@ -1393,14 +1393,13 @@ const server = createServer((req, res) => {
 		if (at.startsWith('/hosting/google')) {
 			if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'down' });
 			const set = {
-				google_configured: true, cloudflare_configured: true, relay_images_configured: true, needs_registry_key: empty, needs_database: empty,
+				google_configured: true, cloudflare_configured: true, relay_images_configured: true, needs_registry_key: empty, database_configured: true,
 				project: 'nomi-prod', region: 'asia-southeast2',
-				allow_command: 'gcloud services enable run.googleapis.com sqladmin.googleapis.com --project=nomi-prod && for R in run.admin cloudsql.admin; do gcloud projects add-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
-				revoke_command: 'for R in cloudsql.admin; do gcloud projects remove-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
+				allow_command: 'gcloud services enable run.googleapis.com cloudbuild.googleapis.com --project=nomi-prod && for R in run.admin storage.admin; do gcloud projects add-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
+				revoke_command: 'for R in storage.admin; do gcloud projects remove-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
 				step: null, error: null, updated_at: null,
 			};
-			if (req.method === 'POST') return sendJson(res, 202, { ...set, needs_registry_key: false, state: 'running', step: 'database' });
-			if (authHeader === 'Bearer e2e-admin-stopped') return sendJson(res, 200, { ...set, needs_database: true, state: 'failed', step: 'database', error: 'The database server nomi-apps: Google Cloud refused Nomi\'s service account: cloudsql.instances.create is missing.' });
+			if (req.method === 'POST') return sendJson(res, 202, { ...set, needs_registry_key: false, state: 'running', step: 'relay' });
 			return sendJson(res, 200, { ...set, state: empty ? 'not_started' : 'ready' });
 		}
 		if (at === '/hosting/test') {
@@ -1515,6 +1514,10 @@ const server = createServer((req, res) => {
 		const why = 'sandbox: unpacking the archive failed: mkdir: Permission denied';
 		const turn = (id, rest) => ({ id: `7f3c21aa-0000-4000-8000-00000000000${id}`, lane: 'build', project_id: about.project_id, project_name: about.project_name, person_email: about.owner_email, crew: ['coding'], status: 'completed', attempts: 1, waited_seconds: 1, ran_seconds: 95, error: null, problems: [], created_at: `2026-12-29T07:3${id}:00Z`, ...rest });
 		const LOGS = {
+			'sandboxes/projects': [
+				{ ...about, provider: 'fly', state: 'running', changed_at: '2026-12-29T07:36:00Z', entries: 3, problems: 2 },
+				{ ...other, provider: 'fly', state: 'creating', changed_at: '2026-12-29T07:31:00Z', entries: 1, problems: 0 },
+			],
 			sandboxes: [
 				{ id: 4, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'running', attempts: 0, error: null, created_at: '2026-12-29T07:36:00Z' },
 				{ id: 3, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'error', attempts: 0, error: why, created_at: '2026-12-29T07:35:00Z' },
@@ -1538,8 +1541,8 @@ const server = createServer((req, res) => {
 			],
 		};
 		const q = asked.searchParams.get('q')?.toLowerCase();
-		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (entry.problems ?? []).some((each) => each.kind !== 'retried');
-		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.split('/').pop()] ?? []);
+		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (Array.isArray(entry.problems) ? entry.problems.some((each) => each.kind !== 'retried') : entry.problems > 0);
+		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.slice('/api/admin/logs/'.length)] ?? []);
 		const project = asked.searchParams.get('project');
 		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (!project || entry.project_id === project) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
 		const page = Number(asked.searchParams.get('page') ?? '1');

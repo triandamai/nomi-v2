@@ -38,7 +38,7 @@ pub(crate) async fn checks(state: &AppState, hosting: &Section, config: &CloudRu
         check("run", run(state, config)),
         check("build", build(state)),
         check("registry", registry(state)),
-        check("database", database(hosting)),
+        check("database", database(state)),
         check("relay", relay(state)),
         check("address", address(state, hosting)),
     );
@@ -85,8 +85,8 @@ async fn registry(state: &AppState) -> Found {
     }
 }
 
-async fn database(hosting: &Section) -> Found {
-    let server = crate::google_databases::from_section(hosting).ok_or("Add the Cloud SQL administrator address and the private address.")?;
+async fn database(state: &AppState) -> Found {
+    let server = crate::google_databases::server(&state.pool, &state.settings_key).await?.ok_or(crate::google_databases::NO_SERVER)?;
     server.check().await?;
     Ok("The database server answers and can make databases.".into())
 }
@@ -95,7 +95,7 @@ async fn relay(state: &AppState) -> Found {
     let view = crate::shared_production_relay::admin_view(&state.pool, &state.settings_key).await?;
     match view.state.as_str() {
         READY => Ok(format!("Relay {} is ready.", view.version.unwrap_or_default())),
-        NOT_PROVISIONED => Err("It isn't set up. Open Relay and press Set up under Backend for published apps.".into()),
+        NOT_PROVISIONED => Err("It isn't set up. The first publish does that, or press Set up in Relay → Backend for published apps.".into()),
         CREATING => Err("It's still being set up. Look again in a few minutes.".into()),
         _ => Err(format!("Setting it up failed while {}: {}", view.step.unwrap_or_else(|| "starting".into()), view.error.unwrap_or_default())),
     }
