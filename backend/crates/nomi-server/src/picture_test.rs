@@ -64,7 +64,15 @@ pub async fn run(config: ModelConfig, http_client: reqwest::Client) -> PictureTe
     let provider = build_provider(config, http_client);
     let answer = match tokio::time::timeout(PATIENCE, nomi_llm::complete(provider.as_ref(), request)).await {
         Ok(Ok(answer)) => answer,
-        Ok(Err(error)) => return PictureTest { result: PictureTestResult::Failed, said: Some(error.user_message()) },
+        Ok(Err(error)) => {
+            tracing::warn!(model, %error, "the picture test failed");
+            let words = error.failure_details().provider_message.filter(|words| !words.trim().is_empty());
+            let said = match words {
+                Some(words) => format!("{} “{}”", error.user_message(), words.trim()),
+                None => error.user_message(),
+            };
+            return PictureTest { result: PictureTestResult::Failed, said: Some(said) };
+        }
         Err(_) => return PictureTest { result: PictureTestResult::Failed, said: Some("The model took too long to answer.".to_string()) },
     };
     let said: String = answer
@@ -128,5 +136,13 @@ mod tests {
         let wrong = "data: {\"choices\":[{\"delta\":{\"content\":\"I can't see it\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
         let tested = tested_with(wrong).await;
         assert_eq!(serde_json::json!(tested), serde_json::json!({ "result": "cannot_read", "said": "I can't see it" }));
+    }
+
+    #[tokio::test]
+    async fn what_the_provider_refused_is_shown() {
+        let refused = "data: {\"error\":{\"message\":\"This model only makes videos\",\"code\":400}}\n\ndata: [DONE]\n\n";
+        let tested = tested_with(refused).await;
+        assert_eq!(tested.result, PictureTestResult::Failed);
+        assert!(tested.said.unwrap().ends_with("“This model only makes videos”"));
     }
 }

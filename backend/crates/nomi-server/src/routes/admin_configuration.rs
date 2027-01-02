@@ -94,8 +94,28 @@ fn storage_problem(saved: impl Fn(&str) -> Option<String>, env: impl Fn(&str) ->
         .then_some("a bucket needs an access key ID and a secret access key")
 }
 
+/// What's wrong with the production database's addresses in `changes`, if anything. `has_direct`:
+/// whether the direct one is set already.
+fn production_database_problem(has_direct: bool, changes: &BTreeMap<String, String>) -> Option<&'static str> {
+    let typed = |field: &str| changes.get(field).map(|value| value.trim()).filter(|value| !value.is_empty());
+    let (pooler, direct) = (typed("prod_transaction_pooler_url"), typed("prod_direct_url"));
+    if [pooler, direct].into_iter().flatten().any(|address| crate::app_database::checked(address).is_none()) {
+        return Some("a production address has to look like postgres://login:password@host:5432/database");
+    }
+    (pooler.is_some() && direct.is_none() && !has_direct).then_some("add the production database's direct address too; the pooler isn't used without it")
+}
+
 /// What a section needs as a whole, beyond each field being valid on its own.
 async fn check_whole(state: &AppState, def: &'static SectionDef, values: &BTreeMap<String, String>) -> Result<(), ApiError> {
+    if def.name == config::SUMOPOD.name {
+        let set = crate::app_database::shared_server(&state.pool, &state.settings_key)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("couldn't read the configuration: {e}")))?;
+        return match production_database_problem(set.get("prod_direct_url").is_some(), values) {
+            Some(why) => Err((StatusCode::UNPROCESSABLE_ENTITY, why.to_string())),
+            None => Ok(()),
+        };
+    }
     if def.name != config::STORAGE.name {
         return Ok(());
     }

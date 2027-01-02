@@ -20,7 +20,8 @@ What's supposed to happen, and where. Anything that does something else is a bug
 4. **They share the preview** at `dev-*.<apps domain>`. It opens while the sandbox runs; otherwise a
    page says the owner has to open the app.
 5. **They deploy.** Google Cloud Build builds the image and pushes it to the registry. The app gets
-   its own published database and login, also on the shared database, and its migrations run there. The
+   its own published database and login, on the production database server (the shared one until you
+   save a production address), and its migrations run there. The
    app and Relay run on Cloud Run and both connect to that database. Like in development, Relay is
    one service every published app shares, wherever the app is hosted. An operator provisions it in
    Admin → Relay, or the first deploy that needs it does and then carries on.
@@ -156,8 +157,8 @@ one once it's published. Relay for published apps keeps its data there too.
    published apps' data is there.
 2. Use a login that can create databases and logins (`CREATEDB CREATEROLE`). It doesn't have to be a
    superuser. PostgreSQL 13 or newer.
-3. Admin → Configuration → App databases: the shared database's direct address, and the pooler's if
-   there is one.
+3. Admin → Configuration → App databases → **Development database**: the direct address, and the
+   pooler's if there is one.
    The server needs a public IPv4 address or name; workspaces are allowed to reach it by themselves.
 4. Start a workspace with an app that uses Postgres. `SELECT name, server, ready_at FROM
    workspace_databases;` shows its database.
@@ -165,7 +166,13 @@ one once it's published. Relay for published apps keeps its data there too.
 New logins can still connect to the server's own `postgres` database, which is empty. To close it too:
 `REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;`.
 
-Changing the server gives every app a new, empty development database at its next start. Published
+**Production database**, on the same page, is where published apps and their Relay go. It can be the
+same server with the same or another login, or a separate server. Leave it empty and published apps
+use the development server. Its login needs `CREATEDB` and `CREATEROLE` too; Nomi says which one is
+missing. Being allowed to create databases (`CREATEDB`) isn't enough, because every app gets a login
+of its own. Changing it later moves nothing: published apps and Relay keep the database they have.
+
+Changing the development server gives every app a new, empty development database at its next start. Published
 apps keep the database they have, on the old server. Databases on the old
 server are not dropped; once no published app is on it, delete that server at Sumopod, then
 `DELETE FROM workspace_databases WHERE server = '<old host:port>';`.

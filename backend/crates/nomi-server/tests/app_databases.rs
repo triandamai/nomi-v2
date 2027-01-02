@@ -164,6 +164,12 @@ async fn a_database_that_cant_be_an_apps_own_is_refused(pool: PgPool) {
     assert_eq!(status, StatusCode::OK);
     let (status, why) = put(ours.clone(), ours).await;
     assert_eq!(status, StatusCode::CONFLICT, "the shared development database is nobody's production: {why}");
+
+    let prod = address("postgres");
+    let (status, _) = call(&router, "PUT", "/api/admin/configuration/sumopod", &token, Some(json!({ "values": { "prod_direct_url": prod } }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, why) = put(prod.clone(), prod).await;
+    assert_eq!(status, StatusCode::CONFLICT, "nor is the administrator's database in production one app's: {why}");
 }
 
 fn migrations(names: &[(&str, i64, &str)]) -> Vec<(String, Vec<u8>)> {
