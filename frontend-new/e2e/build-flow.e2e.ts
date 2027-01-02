@@ -113,6 +113,30 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await capture(page, 'code-coloured.png');
 	});
 
+	test('Hosting sits below Database and maps the app, its Relay and the functions, on a computer and a phone', async ({ page, context }) => {
+		await signIn(context, 'dark');
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		const labels = await tools.getByRole('button').allInnerTexts();
+		const database = labels.findIndex((label) => label.trim() === 'Database');
+		expect(labels[database + 1].trim()).toBe('Hosting');
+		await openTool(page, 'Hosting');
+		const map = page.getByRole('region', { name: 'Where your app runs' });
+		await expect(map.getByRole('listitem')).toHaveCount(3);
+		await expect(map.getByRole('link', { name: 'warung-kopi-menu.apps.nomi.build' })).toBeVisible();
+		await expect(map.getByText('Jakarta')).toHaveCount(3);
+		await expect(map.getByText('place-order')).toBeVisible();
+		await expectNoOverflow(page);
+
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		await page.getByRole('button', { name: 'Project options' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Hosting' }).click();
+		const sheet = page.getByRole('dialog', { name: 'Hosting' });
+		await expect(sheet.getByRole('listitem')).toHaveCount(3);
+		await expectNoOverflow(page);
+	});
+
 	test('Branding opens with what is saved, keeps typing through an upload, and saves it', async ({ page, context }) => {
 		await signIn(context);
 		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });

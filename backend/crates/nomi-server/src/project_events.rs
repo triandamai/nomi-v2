@@ -46,6 +46,19 @@ pub fn changed(project_id: Uuid, what: &str) {
     }
 }
 
+/// What the page hears when a publish reaches its next step. It carries the step, so the page
+/// shows it without asking for anything.
+pub fn publish_step_envelope(publish_id: Uuid, step: &str) -> serde_json::Value {
+    json!({ "kind": "PublishStep", "publish": publish_id, "step": step })
+}
+
+pub fn publish_step(project_id: Uuid, publish_id: Uuid, step: &str) {
+    let Some(publisher) = PUBLISHER.get() else { return };
+    if let Err(e) = publisher.try_publish_to(&topic(project_id), &publish_step_envelope(publish_id, step)) {
+        tracing::debug!(error = %e, %project_id, "couldn't tell the project's pages about a publish's step");
+    }
+}
+
 /// What the page hears when the sandbox moves to a new phase. It carries the phase only: the
 /// preview address is fetched from the API by someone allowed to see it.
 pub fn sandbox_changed_envelope(phase: &str) -> serde_json::Value {

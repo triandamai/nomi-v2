@@ -259,17 +259,13 @@ fn background_concurrency() -> usize {
 }
 
 pub async fn run(pool: PgPool, mqtt: MqttPublisher, database_url: String) {
-    let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
-        Ok(listener) => listener,
+    let wake = match crate::pg_wake::PgWake::connect(&database_url, &[BACKGROUND_NOTIFY_CHANNEL], "background worker").await {
+        Ok(wake) => wake,
         Err(e) => {
             tracing::error!(error = %e, "background worker: failed to connect LISTEN client; not started");
             return;
         }
     };
-    if let Err(e) = listener.listen(BACKGROUND_NOTIFY_CHANNEL).await {
-        tracing::error!(error = %e, "background worker: failed to LISTEN on background_tasks_channel; not started");
-        return;
-    }
     tracing::info!("background worker: listening for background tasks");
 
     let slots = Arc::new(tokio::sync::Semaphore::new(background_concurrency()));
@@ -277,8 +273,9 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, database_url: String) {
 
     loop {
         tokio::select! {
-            _ = tokio::time::timeout(POLL_FALLBACK_INTERVAL, listener.recv()) => {}
+            _ = wake.notified() => {}
             _ = finished.notified() => {}
+            _ = tokio::time::sleep(POLL_FALLBACK_INTERVAL) => {}
         }
 
         loop {

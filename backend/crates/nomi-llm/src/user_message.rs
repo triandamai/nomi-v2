@@ -59,6 +59,35 @@ fn key_refused(status: Option<u16>, lower: &str) -> bool {
     matches!(status, Some(UNAUTHORIZED) | Some(FORBIDDEN)) || lower.contains("invalid api key") || lower.contains("invalid_api_key")
 }
 
+fn rate_limited(status: Option<u16>, lower: &str) -> bool {
+    status == Some(429) || lower.contains("rate_limit") || lower.contains("rate limit") || lower.contains("too many requests")
+}
+
+fn too_long(lower: &str) -> bool {
+    lower.contains("context length")
+        || lower.contains("context_length")
+        || lower.contains("too many tokens")
+        || lower.contains("prompt is too long")
+        || lower.contains("maximum context")
+        || lower.contains("token limit")
+        || lower.contains("input is too long")
+        || lower.contains("exceeds the model")
+        || lower.contains("context window")
+}
+
+fn provider_down(status: Option<u16>, lower: &str) -> bool {
+    status.is_some_and(|s| s >= 500)
+        || status == Some(408)
+        || lower.contains("overloaded")
+        || lower.contains("server_error")
+        || lower.contains("service_unavailable")
+        || lower.contains("bad gateway")
+        || lower.contains("temporarily unavailable")
+        || lower.contains("upstream")
+        || lower.contains("timed out")
+        || lower.contains("timeout")
+}
+
 impl LlmError {
     /// What this failure says about the key the call was made with: its balance ran out, or the
     /// provider refused it. None for anything else (unreachable, rate limited, a bad request…),
@@ -107,16 +136,16 @@ impl LlmError {
         if key_refused(status, &lower) {
             return locale.tf("error.llm_bad_key", &[("who", &who_capital)]);
         }
-        if status == Some(429) {
+        if rate_limited(status, &lower) {
             return locale.tf("error.llm_rate_limited", &[("who", &who_capital)]);
         }
-        if lower.contains("context length") || lower.contains("context_length") || lower.contains("too many tokens") || lower.contains("prompt is too long") {
+        if too_long(&lower) {
             return locale.t("error.llm_too_long");
         }
         if status == Some(404) && lower.contains("model") {
             return locale.tf("error.llm_no_model", &[("who", &who_capital)]);
         }
-        if status.is_some_and(|s| s >= 500) || lower.contains("overloaded") {
+        if provider_down(status, &lower) {
             return locale.tf("error.llm_down", &[("who", &who_capital)]);
         }
         locale.tf("error.llm_other", &[("who", &who)])
@@ -190,13 +219,13 @@ impl LlmError {
             "out_of_credits"
         } else if key_refused(status, &lower) {
             "bad_key"
-        } else if status == Some(429) {
+        } else if rate_limited(status, &lower) {
             "rate_limited"
-        } else if lower.contains("context length") || lower.contains("context_length") || lower.contains("too many tokens") || lower.contains("prompt is too long") {
+        } else if too_long(&lower) {
             "too_long"
         } else if status == Some(404) && lower.contains("model") {
             "no_model"
-        } else if status.is_some_and(|s| s >= 500) || lower.contains("overloaded") {
+        } else if provider_down(status, &lower) {
             "provider_down"
         } else {
             "provider_error"
@@ -280,5 +309,24 @@ mod tests {
         assert!(provider("anthropic returned 529 <unknown status code>: overloaded").user_message().contains("having trouble"));
         assert!(provider("openai returned 400 Bad Request: maximum context length is 128000 tokens").user_message().contains("too long"));
         assert!(provider("deepseek returned 418 I'm a teapot: ?").user_message().contains("DeepSeek"));
+    }
+
+    #[test]
+    fn stream_errors_without_numeric_status_and_context_variants_classify_accurately() {
+        let rate = provider(r#"provider stream error: {"error":{"type":"rate_limit_exceeded","message":"Too many requests"}}"#);
+        assert_eq!(rate.failure_details().kind, "rate_limited");
+        assert!(rate.user_message().contains("limiting how many requests"), "{}", rate.user_message());
+
+        let down = provider(r#"provider stream error: {"error":{"type":"server_error","message":"upstream failed"}}"#);
+        assert_eq!(down.failure_details().kind, "provider_down");
+        assert!(down.user_message().contains("having trouble"), "{}", down.user_message());
+
+        let timed_out = provider(r#"provider stream error: {"error":{"message":"upstream request timed out"}}"#);
+        assert_eq!(timed_out.failure_details().kind, "provider_down");
+        assert!(timed_out.user_message().contains("having trouble"), "{}", timed_out.user_message());
+
+        let long = provider(r#"provider returned 400 Bad Request: {"error":{"message":"Input exceeds the model token limit"}}"#);
+        assert_eq!(long.failure_details().kind, "too_long");
+        assert!(long.user_message().contains("too long"), "{}", long.user_message());
     }
 }

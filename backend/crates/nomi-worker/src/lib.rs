@@ -20,4 +20,5 @@ pub mod waiting_alerts;
 pub mod waitlist_mail;
 pub mod sandbox_cleanup;
 pub mod account_erasure;
+pub mod pg_wake;
 pub mod spawn;

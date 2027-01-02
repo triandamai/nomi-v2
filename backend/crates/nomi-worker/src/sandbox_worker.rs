@@ -383,15 +383,8 @@ fn signature(cfg: &SandboxConfig) -> Signature {
 /// `sandbox_events_channel` NOTIFY (with `POLL_INTERVAL` fallback) so Koda's file writes and
 /// `run_command` calls don't sit waiting for the next poll tick.
 pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: ProjectStore, settings_key: [u8; 32], shipyard: Option<nomi_shipyard::ShipyardConfig>, database_url: String) {
-    let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
-        Ok(mut listener) => {
-            if let Err(e) = listener.listen(store::SANDBOX_NOTIFY_CHANNEL).await {
-                tracing::warn!(error = %e, "sandbox worker: LISTEN failed; falling back to polling");
-                None
-            } else {
-                Some(listener)
-            }
-        }
+    let wake = match crate::pg_wake::PgWake::connect(&database_url, &[store::SANDBOX_NOTIFY_CHANNEL], "sandbox worker").await {
+        Ok(wake) => Some(wake),
         Err(e) => {
             tracing::warn!(error = %e, "sandbox worker: PgListener connect failed; falling back to polling");
             None
@@ -489,7 +482,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         }
         let a_lane_is_free = current.as_ref().map(|(_, worker)| worker.a_lane_is_free()).unwrap_or_default();
         tokio::select! {
-            _ = async { listener.as_mut().expect("guarded by the branch condition").recv().await }, if listener.is_some() => {}
+            _ = async { wake.as_ref().expect("guarded by the branch condition").notified().await }, if wake.is_some() => {}
             _ = a_lane_is_free.notified() => {}
             _ = tokio::time::sleep(POLL_INTERVAL) => {}
         }

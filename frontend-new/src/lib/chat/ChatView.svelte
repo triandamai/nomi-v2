@@ -27,7 +27,7 @@
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
 	import { handEditLine } from '$lib/chat/handEdit';
-	import { type ThreadEntry, allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
+	import { type Moment, type ThreadEntry, allSteps, threadEntries, turnDuration, withLiveWork } from '$lib/chat/thread';
 	import { workLabel, workVerb } from '$lib/chat/workWords';
 	import { steadyText } from '$lib/chat/steadyText.svelte';
 	import { applyChatEvent, idleTurn, isWorking, mainStream as mainStreamOf, messageLanded, otherStreams, retryInfo, turnCaughtUp, turnResumed, turnSent, turnStopped, turnTrouble, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
@@ -142,13 +142,16 @@
 		onAttachmentsHandled?: () => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
+		/** Publishes that ended, each drawn by `moment` where it happened so it scrolls away with the rest. */
+		moments?: Moment[];
+		moment?: Snippet<[Moment]>;
 		above?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 		buildable?: boolean;
 		build?: BuildContext | null;
 	};
-	let { data: rawData, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, above, placeholder, buildable = false, build = null }: Props = $props();
+	let { data: rawData, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, about = [], onaboutremove, onaboutsent, version = null, me = '', onrestore, onactivity, onresumed, onevent, pendingAttachments = null, onAttachmentsHandled, after, moments = [], moment, above, placeholder, buildable = false, build = null }: Props = $props();
 
 	let streamedModels = $state.raw<ModelOptions | null>(null);
 	$effect(() => {
@@ -385,7 +388,10 @@
 	const liveNames = $derived(
 		showsLive ? [...(turn.end?.status === 'interrupted' ? [] : [liveAgent ?? 'Nomi']), ...turn.streams.filter((stream) => stream.thinking).map((stream) => stream.agent ?? 'Nomi')] : [],
 	);
-	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId, build: build !== null }), liveNames));
+	// A publish from before the loaded messages waits for the page it belongs to.
+	const firstLoaded = $derived(hasOlder && messages[0] ? Date.parse(messages[0].created_at) : -Infinity);
+	const placed = $derived(moment ? moments.map((one) => ({ ...one, alone: one.alone && Date.parse(one.at) >= firstLoaded })) : []);
+	const thread = $derived(withLiveWork(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId, build: build !== null, moments: placed }), liveNames));
 	const entries = $derived(thread.shown);
 	const crew = $derived(mentionOptions(build ? data.crew.rows.filter((row) => row.isOwn || (row.agent && BUILDERS.includes(row.agent))) : data.crew.rows));
 	const v4Crew = $derived<ComposerCrewOption[]>(
@@ -909,9 +915,16 @@
 		}
 	}
 
-	function continueReply() {
-		if (turn.end?.status === 'interrupted') continued = { after: new Date().toISOString(), elapsed: `${Math.round(turn.end.elapsedMs / 1000)}s` };
-		void send(m.reply_continue_message());
+	let continuing = $state(false);
+	async function continueReply() {
+		if (continuing) return;
+		continuing = true;
+		try {
+			if (turn.end?.status === 'interrupted') continued = { after: new Date().toISOString(), elapsed: `${Math.round(turn.end.elapsedMs / 1000)}s` };
+			await send(m.reply_continue_message());
+		} finally {
+			continuing = false;
+		}
 	}
 
 	// The latest turn running again: the person's message edited, or the reply asked for again.
@@ -965,12 +978,21 @@
 		return result.ok;
 	}
 
+	let retryingId = $state<string | null>(null);
+	const hasOtherModel = $derived(data.models.groups.some((group) => group.models.some((option) => option.enabled && option.key !== modelKey)));
+
 	async function retryRun(message: RenderedMessage, reason: string, credits = false) {
-		const result = await callJson(`${api}/messages/${message.id}/retry`, { method: 'POST' });
-		if (!result.ok) return void toasts.show({ kind: 'error', title: m.retry_failed(), detail: result.message || undefined });
-		messages = messages.filter((one) => one.id !== message.id);
-		recovered = { after: new Date().toISOString(), reason, credits };
-		turn = turnSent(turn, Date.now());
+		if (retryingId !== null) return;
+		retryingId = message.id;
+		try {
+			const result = await callJson(`${api}/messages/${message.id}/retry`, { method: 'POST' });
+			if (!result.ok) return void toasts.show({ kind: 'error', title: m.retry_failed(), detail: result.message || undefined });
+			messages = messages.filter((one) => one.id !== message.id);
+			recovered = { after: new Date().toISOString(), reason, credits };
+			turn = turnSent(turn, Date.now());
+		} finally {
+			if (retryingId === message.id) retryingId = null;
+		}
 	}
 
 	async function useModel(key: string): Promise<boolean> {
@@ -1378,6 +1400,7 @@
 		void steady.shown;
 		void turn.settling.length;
 		void pending.length;
+		void placed.length;
 		if (prepending) return;
 		untrack(() => {
 			if (atLatest) jumpToLatest();
@@ -2394,7 +2417,7 @@
 				{/if}
 			{/if}
 
-			{#each entries as entry, index (entry.type === 'day' ? `day-${entry.key}` : entry.type === 'new' ? 'new' : entry.type === 'reply' ? entry.key : entry.message.id)}
+			{#each entries as entry, index (entry.type === 'day' ? `day-${entry.key}` : entry.type === 'new' ? 'new' : entry.type === 'reply' ? entry.key : entry.type === 'moment' ? `moment-${entry.moment.id}` : entry.message.id)}
 				{#if entry.type === 'day'}
 					{#if !phone || entries.filter((one) => one.type === 'day').length > 1}
 						<div class="cv-v4-divider" role="separator" aria-label={entry.label}>
@@ -2430,6 +2453,16 @@
 							{/if}
 						</div>
 					</div>
+				{:else if entry.type === 'moment'}
+					<article class="cv-v4-reply" aria-label="Nomi" data-message-id={entry.message?.id}>
+						<div class="cv-v4-rhead">
+							<Mascot agent="nomi" size={20} live />
+							<span class="cv-v4-speaker">Nomi</span>
+							<span class="cv-v4-role">{v4RoleFor('nomi')}</span>
+							<span class="cv-v4-rmeta">{clock(entry.moment.at, time.timeZone)}</span>
+						</div>
+						<div class="cv-v4-rbody">{@render moment?.(entry.moment)}</div>
+					</article>
 				{:else if entry.type === 'user' && entry.message.author_name}
 					<!-- A teammate's message in a shared project chat (Invite & build together TnwQT, step 6): hers, in her colour, with whom she asked. -->
 					{@const author = entry.message.author_name}
@@ -2437,7 +2470,7 @@
 					{@const parts = splitAttachments(entry.message.content)}
 					{@const peerTone = peerFor(author) === 1 ? ('teal' as const) : ('orange' as const)}
 					{@const timeStr = clock(entry.message.created_at, time.timeZone)}
-					{@const to = next && next.type !== 'user' ? (next.message.agent_display_name ?? undefined) : undefined}
+					{@const to = next && next.type !== 'user' ? (next.message?.agent_display_name ?? undefined) : undefined}
 					<div data-message-id={entry.message.id}>
 						{#if parts.files.length}
 							<ChatTurn
@@ -2560,6 +2593,7 @@
 							<RunStateCard
 								kind="pending"
 								title={m.phone_net_cut({ seconds: String(Math.round(turn.end.elapsedMs / 1000)) })}
+								busy={continuing || retryingId === message.id}
 								primaryLabel={m.reply_continue()}
 								onPrimary={continueReply}
 								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
@@ -2570,6 +2604,7 @@
 							<RunStateCard
 								kind="pending"
 								title={turn.end.reason || m.meta_stopped()}
+								busy={continuing || retryingId === message.id}
 								primaryLabel={m.reply_continue()}
 								onPrimary={continueReply}
 								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
@@ -2579,31 +2614,35 @@
 							<ReplyText text={writtenText} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
 							{@const view = phoneFailure(message, entry.failure)}
-							{@const second = (entry.latest && peopleHelp) || view.secondary}
+							{@const switchModel = entry.latest && entry.failure.kind === 'other' && hasOtherModel ? { label: m.action_choose_model(), onclick: chooseModel } : null}
+							{@const second = (entry.latest && peopleHelp) || view.secondary || switchModel}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
-								primaryLabel={view.primary?.label}
-								primaryHref={view.primary?.href}
-								secondaryLabel={second?.label}
-								secondaryHref={second?.href}
-								onPrimary={view.primary?.onclick}
-								onSecondary={second?.onclick}
+								busy={retryingId === message.id}
+								primaryLabel={entry.latest ? view.primary?.label : undefined}
+								primaryHref={entry.latest ? view.primary?.href : undefined}
+								secondaryLabel={entry.latest ? second?.label : undefined}
+								secondaryHref={entry.latest ? second?.href : undefined}
+								onPrimary={entry.latest ? view.primary?.onclick : undefined}
+								onSecondary={entry.latest ? second?.onclick : undefined}
 							/>
 						{:else if entry.failure}
 							{@const view = failureActions(message, entry.failure)}
-							{@const second = (entry.latest && peopleHelp) || view.actions[1]}
+							{@const switchModel = entry.latest && entry.failure.kind === 'other' && hasOtherModel ? { label: m.action_choose_model(), onclick: chooseModel } : null}
+							{@const second = (entry.latest && peopleHelp) || view.actions[1] || switchModel}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
-								primaryLabel={view.actions[0]?.label}
-								primaryHref={view.actions[0]?.href}
-								secondaryLabel={second?.label}
-								secondaryHref={second?.href}
-								onPrimary={view.actions[0]?.onclick}
-								onSecondary={second?.onclick}
+								busy={retryingId === message.id}
+								primaryLabel={entry.latest ? view.actions[0]?.label : undefined}
+								primaryHref={entry.latest ? view.actions[0]?.href : undefined}
+								secondaryLabel={entry.latest ? second?.label : undefined}
+								secondaryHref={entry.latest ? second?.href : undefined}
+								onPrimary={entry.latest ? view.actions[0]?.onclick : undefined}
+								onSecondary={entry.latest ? second?.onclick : undefined}
 							/>
 						{:else}
 							{@const images = imagesOf([...entry.cards, message])}

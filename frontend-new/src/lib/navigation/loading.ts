@@ -20,5 +20,11 @@ export function loadingPage(pathname: string): LoadingPage | null {
 /** Whether a navigation leaves this page for another (not a change of its query or hash). */
 export const opensAnotherPage = (from: string, to: string | null | undefined): boolean => Boolean(to) && to !== from;
 
+export const shouldViewTransition = (
+	from: string,
+	to: string | null | undefined,
+	staysInShell: boolean,
+): boolean => !staysInShell && opensAnotherPage(from, to);
+
 /** How long a navigation runs before its page's placeholder shows: a quick one just swaps. */
 export const LOADING_DELAY_MS = 400;

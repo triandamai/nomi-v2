@@ -110,6 +110,18 @@ describe('a project’s live link', () => {
 		live.stop();
 	});
 
+	it('hands on the step a publish reached', () => {
+		const { live, socket } = opened();
+		const heard: string[][] = [];
+		const stop = live.onPublishStep((publish, step) => heard.push([publish, step]));
+		socket.fire('message', { data: JSON.stringify({ kind: 'PublishStep', publish: 'p-1', step: 'build' }) });
+		socket.fire('message', { data: JSON.stringify({ kind: 'PublishStep', publish: 'p-1' }) });
+		stop();
+		socket.fire('message', { data: JSON.stringify({ kind: 'PublishStep', publish: 'p-1', step: 'image' }) });
+		expect(heard).toEqual([['p-1', 'build']]);
+		live.stop();
+	});
+
 	it('hands on what changed about the sandbox, and on (re)opening', () => {
 		const { live, socket } = opened();
 		const heard: string[] = [];

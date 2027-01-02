@@ -1,4 +1,5 @@
-import type { DeployOverview } from '$lib/adapters/api';
+import type { DeployOverview, PublishRow } from '$lib/adapters/api';
+import type { Moment } from '$lib/chat/thread';
 import type { PublishState } from '$lib/projects/deploy';
 import type { TreeEntry } from '$lib/projects/code';
 
@@ -31,6 +32,7 @@ export type PhoneSheet =
 	| 'skills'
 	| 'memory'
 	| 'database'
+	| 'hosting'
 	| 'settings'
 	| 'visibility'
 	| 'people'
@@ -62,7 +64,7 @@ export function publishPill(button: PublishState, role: string | null, asked: bo
 	return { kind: 'none' };
 }
 
-export type RunningPublish = { id: string | null; version: number; elapsed: string };
+export type RunningPublish = { id: string | null; version: number; elapsed: string; step?: string };
 
 /**
  * The production publish going on. While the app's backend is made or its data updated first, the
@@ -70,7 +72,7 @@ export type RunningPublish = { id: string | null; version: number; elapsed: stri
  */
 export function runningPublish(overview: DeployOverview | null, next: number, elapsed: string): RunningPublish | null {
 	const row = overview?.publishes.find((one) => one.environment === 'production' && one.status === 'running');
-	if (row) return { id: row.id, version: row.version, elapsed };
+	if (row) return { id: row.id, version: row.version, elapsed, ...(row.step && { step: row.step }) };
 	const setup = overview?.backend_setup;
 	return setup && setup.state !== 'failed' ? { id: null, version: next, elapsed } : null;
 }
@@ -91,19 +93,39 @@ const elapsed = (from: string, to: string | null) => {
  * nothing is: the first publish failed, G3). `_timeZone` is kept for the card's times later.
  */
 export function failedPublish(overview: DeployOverview, _timeZone?: string): FailedPublish | null {
-	const production = overview.publishes.filter((one) => one.environment === 'production');
-	const [newest] = production;
-	if (!newest || newest.status !== 'failed') return null;
+	const newest = productionOf(overview)[0];
+	return newest?.status === 'failed' ? describeFailure(newest, productionOf(overview)) : null;
+}
+
+const productionOf = (overview: DeployOverview | null) => (overview?.publishes ?? []).filter((one) => one.environment === 'production');
+
+function describeFailure(row: PublishRow, production: PublishRow[]): FailedPublish {
 	const live = production.find((one) => one.is_live);
-	const failure = newest.failure ?? null;
+	const failure = row.failure ?? null;
 	return {
-		number: newest.version,
+		number: row.version,
 		step: failure?.step || 'publish',
-		message: failure?.message || newest.error || '',
-		tail: failure?.tail ?? [],
-		elapsed: elapsed(newest.created_at, newest.finished_at),
+		message: failure?.message || row.error || '',
+		tail: [...(failure?.tail ?? []), ...(failure?.runtime_logs ?? [])],
+		elapsed: elapsed(row.created_at, row.finished_at),
 		live: live?.version ?? null,
 	};
+}
+
+/** One failed publish by its id; `current` while no newer publish has started. */
+export function failureOfPublish(overview: DeployOverview | null, id: string): (FailedPublish & { current: boolean }) | null {
+	const production = productionOf(overview);
+	const at = production.findIndex((one) => one.id === id && one.status === 'failed');
+	return at < 0 ? null : { ...describeFailure(production[at], production), current: at === 0 };
+}
+
+/** The publishes the chat draws where they ended: every failure, and the one that just went live. */
+export function publishMoments(overview: DeployOverview | null, wentLive: string | null): Moment[] {
+	return productionOf(overview).flatMap((one, index): Moment[] => {
+		const at = one.finished_at ?? one.created_at;
+		if (one.status === 'failed') return [{ id: one.id, at, outcome: 'failed', alone: index === 0 }];
+		return one.id === wentLive && one.is_live ? [{ id: one.id, at, outcome: 'live', alone: true }] : [];
+	});
 }
 
 /** The publish that was running before and is live now: it went live while the workspace was open. */

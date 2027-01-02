@@ -96,7 +96,42 @@ const state = {
 	onboardingNeeded: false,
 	challengeExpired: false,
 	deployDown: false,
+	publishFailed: false,
 };
+
+const fromStub = async (req) => (await fetch(`http://127.0.0.1:${STUB_PORT}${req.url}`, { headers: { authorization: 'Bearer e2e-token' } })).json();
+
+const failedPublishMessages = [
+	{ sender: 'user', content: 'Publish it, please.', created_at: '2026-12-18T09:55:00Z' },
+	{
+		sender: 'assistant',
+		content: 'Publishing to production failed while starting the new version.',
+		created_at: '2026-12-18T09:59:36Z',
+		agent_display_name: 'Nomi',
+		content_blocks: [{ kind: 'project_event', event: 'deploy', ok: false, environment: 'production', text: 'production · failed' }],
+	},
+	{ sender: 'user', content: 'Meanwhile, make the order button bigger on phones.', created_at: '2026-12-18T10:04:00Z' },
+	{ sender: 'assistant', content: 'Done. The order button is now as wide as the screen on phones.', created_at: '2026-12-18T10:05:00Z', agent_display_name: 'Koda' },
+].map((message, index) => ({ id: `msg-failed-${index + 1}`, content_blocks: null, my_feedback: null, agent_display_name: null, memory_count: 0, ...message }));
+
+const withFailedPublish = (overview) => ({
+	...overview,
+	publishes: [
+		{
+			...overview.publishes[0],
+			id: 'pub-4',
+			version: 4,
+			status: 'failed',
+			url: null,
+			is_live: false,
+			can_roll_back: false,
+			created_at: '2026-12-18T09:56:00Z',
+			finished_at: '2026-12-18T09:59:35Z',
+			failure: { step: 'cloud_run_deploy', phase: 'deploy', message: "The new version didn't start. Check that the app starts without errors, then publish again.", tail: [], runtime_logs: [] },
+		},
+		...overview.publishes,
+	],
+});
 
 function startMockApi() {
 	const server = createServer((req, res) => {
@@ -121,6 +156,8 @@ function startMockApi() {
 
 		if (path === '/health') return res.writeHead(200).end('ok');
 		if (state.deployDown && path === `/api/projects/${BUILD_WEB_PROJECT_ID}/deploy`) return json({}, 503);
+		if (state.publishFailed && req.method === 'GET' && path === `/api/projects/${BUILD_WEB_PROJECT_ID}/deploy`) return void fromStub(req).then((overview) => json(withFailedPublish(overview)));
+		if (state.publishFailed && req.method === 'GET' && path === `/api/sessions/${BUILD_WEB_SESSION_ID}/messages`) return json({ messages: failedPublishMessages, has_more: false });
 		if (shouldProxyToBuildStub(path)) return proxyToStub(req, res);
 		if (path === '/api/maintenance') return json({ enabled: false, message: null, until: null });
 		if (path === '/api/waitlist/status') return json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' });
@@ -776,6 +813,46 @@ async function publishBeingPrepared(page) {
 	await page.waitForTimeout(350);
 }
 
+async function publishAtAStep(page) {
+	let asked = false;
+	await page.route(`**/projects/${BUILD_WEB_PROJECT_ID}/deploy`, async (route) => {
+		if (route.request().method() === 'POST') {
+			asked = true;
+			return route.fulfill({ status: 202, json: { preparing: true } });
+		}
+		const response = await route.fetch();
+		const overview = await response.json();
+		const created_at = new Date(Date.now() - 95_000).toISOString();
+		const running = { ...overview.publishes[0], id: 'pub-4', version: 4, status: 'running', url: null, is_live: false, can_roll_back: false, created_at, finished_at: null, step: 'migrations' };
+		return route.fulfill({ response, json: asked ? { ...overview, database: 'postgres', publishes: [running, ...overview.publishes] } : overview });
+	});
+	const dialog = page.getByRole('dialog');
+	await (await openPublish(page)).click();
+	await dialog.waitFor({ state: 'hidden' });
+	await page.getByRole('button', { name: /Publishing/ }).first().click();
+	await dialog.getByText('Preparing database').waitFor();
+	await page.waitForTimeout(350);
+}
+
+async function openHosting(page) {
+	if (page.viewportSize().width < 768) {
+		await page.getByRole('button', { name: 'Project options' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Hosting' }).click();
+	} else {
+		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Hosting' }).click();
+	}
+	await page.getByRole('listitem', { name: 'Relay functions' }).waitFor({ timeout: 15_000 });
+	await page.waitForTimeout(450);
+}
+
+async function openFailedPublish(page) {
+	if (page.viewportSize().width < 768) {
+		await page.getByRole('radiogroup', { name: 'Chat or preview' }).getByRole('radio', { name: 'Chat' }).click();
+	}
+	await page.getByRole('alert').getByRole('button', { name: 'Fix it' }).waitFor({ timeout: 15_000 });
+	await page.waitForTimeout(450);
+}
+
 const CAPTURE_SPECS = [
 	{
 		key: 'AUTH-02/register-desktop',
@@ -1401,6 +1478,58 @@ const CAPTURE_SPECS = [
 		act: publishBeingPrepared,
 	},
 	{
+		key: 'BUILD-07/publish-steps',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: publishAtAStep,
+	},
+	{
+		key: 'BUILD-07/publish-steps-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: publishAtAStep,
+	},
+	{
+		key: 'BUILD-07/panel-hosting',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: openHosting,
+	},
+	{
+		key: 'BUILD-07/panel-hosting-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: openHosting,
+	},
+	{
+		key: 'BUILD-07/publish-failed',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		before: () => { state.publishFailed = true; },
+		after: () => { state.publishFailed = false; },
+		act: openFailedPublish,
+	},
+	{
+		key: 'BUILD-07/publish-failed-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		before: () => { state.publishFailed = true; },
+		after: () => { state.publishFailed = false; },
+		act: openFailedPublish,
+	},
+	{
 		key: 'BUILD-07/publish-loading-mobile',
 		width: 390,
 		height: 844,
@@ -1994,7 +2123,7 @@ function buildCapturedManifests(capturedAt) {
 			route: '/(app)/projects/[id]',
 			capturedAt,
 			sections: [
-				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile', 'build-07-unreachable', 'build-07-loading-mobile'] },
+				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile', 'build-07-unreachable', 'build-07-loading-mobile', 'build-07-steps', 'build-07-steps-mobile', 'build-07-hosting', 'build-07-hosting-mobile', 'build-07-failed', 'build-07-failed-mobile'] },
 			],
 			frames: [
 				{ id: 'build-07-publish', name: '1 · Confirm Publish dialog', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Review change summary and publish live with one click.', captures: cap('BUILD-07/publish-dialog') },
@@ -2003,11 +2132,19 @@ function buildCapturedManifests(capturedAt) {
 				{ id: 'build-07-preparing-mobile', name: '4 · Getting ready on a phone', x: 1420, y: 940, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The backend is woken and the database updated before the app goes live.', captures: { dark: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-dark.webp', light: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-light.webp' } },
 				{ id: 'build-07-unreachable', name: '5 · Deployments couldn’t load', x: 0, y: 1880, width: 1280, height: 800, state: 'error', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Nomi keeps trying by itself, and Retry asks at once.', captures: cap('BUILD-07/deployments-unreachable') },
 				{ id: 'build-07-loading-mobile', name: '6 · Checking on a phone', x: 1420, y: 1880, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Publish is there from the start, and turns on once its state is known.', captures: cap('BUILD-07/publish-loading-mobile') },
+				{ id: 'build-07-steps', name: '7 · Publishing, step by step', x: 2840, y: 940, width: 1280, height: 800, state: 'loading', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Each step in plain words, with the one it is at.', captures: cap('BUILD-07/publish-steps') },
+				{ id: 'build-07-steps-mobile', name: '8 · Steps on a phone', x: 4260, y: 940, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The same steps in the Deployments sheet.', captures: cap('BUILD-07/publish-steps-mobile') },
+				{ id: 'build-07-failed', name: '11 · A publish that failed', x: 2840, y: 1880, width: 1280, height: 800, state: 'error', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'It stays in the chat where it happened, and newer messages come below it.', captures: cap('BUILD-07/publish-failed') },
+				{ id: 'build-07-failed-mobile', name: '12 · A failed publish on a phone', x: 4260, y: 1880, width: 390, height: 844, state: 'error', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'It scrolls away with the rest of the chat.', captures: cap('BUILD-07/publish-failed-mobile') },
+				{ id: 'build-07-hosting', name: '9 · Hosting map', x: 2840, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The app with its domain, its Relay and the functions, each with region and address.', captures: cap('BUILD-07/panel-hosting') },
+				{ id: 'build-07-hosting-mobile', name: '10 · Hosting on a phone', x: 4260, y: 0, width: 390, height: 844, state: 'populated', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The same map from top to bottom.', captures: cap('BUILD-07/panel-hosting-mobile') },
 			],
 			edges: [
 				{ id: 'build-07-e1', fromFrameId: 'build-07-publish', toFrameId: 'build-07-deployments', fromSide: 'right', toSide: 'left', label: 'View history', kind: 'happy' },
 				{ id: 'build-07-e2', fromFrameId: 'build-07-publish', toFrameId: 'build-07-preparing', fromSide: 'bottom', toSide: 'top', label: 'Publish', kind: 'happy' },
+				{ id: 'build-07-e4', fromFrameId: 'build-07-deployments', toFrameId: 'build-07-hosting', fromSide: 'right', toSide: 'left', label: 'See where it runs', kind: 'branch' },
 				{ id: 'build-07-e3', fromFrameId: 'build-07-preparing', toFrameId: 'build-07-unreachable', fromSide: 'bottom', toSide: 'top', label: 'Can’t be read', kind: 'branch' },
+				{ id: 'build-07-e5', fromFrameId: 'build-07-steps', toFrameId: 'build-07-failed', fromSide: 'bottom', toSide: 'top', label: 'It fails', kind: 'branch' },
 			],
 		},
 		'BUILD-08': {

@@ -287,7 +287,7 @@ impl Setup {
         self.at(STEP_SETUP).await?;
         let settings = settings(&self.pool, &self.settings_key, &reached.control_url).await.map_err(fail(STEP_SETUP))?;
         save_settings_with_retry(&Relay::new(&self.http, &reached), settings).await.map_err(|e| Failed { step: STEP_SETUP, message: describe(&e) })?;
-        sqlx::query("UPDATE shared_production_relay SET url = $1").bind(reached.control_url.trim_end_matches('/')).execute(&self.pool).await.map_err(fail(STEP_SETUP))?;
+        sqlx::query("UPDATE shared_production_relay SET url = $1, region = $2").bind(reached.control_url.trim_end_matches('/')).bind(&self.config.region).execute(&self.pool).await.map_err(fail(STEP_SETUP))?;
         Ok(())
     }
 
@@ -305,6 +305,20 @@ impl Setup {
         if let Err(e) = recorded {
             tracing::error!(error = %e, "couldn't record how the shared production Relay's setup ended");
         }
+    }
+}
+
+/// The Google region it runs in when it's the Relay at `url`, `None` when that's another one.
+pub(crate) async fn region_at(pool: &PgPool, settings_key: &[u8; 32], url: &str) -> Result<Option<String>, String> {
+    let own: Option<Option<String>> = sqlx::query_scalar("SELECT region FROM shared_production_relay WHERE url = $1")
+        .bind(url)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| format!("couldn't read the shared production Relay: {e}"))?;
+    match own {
+        None => Ok(None),
+        Some(Some(region)) => Ok(Some(region)),
+        Some(None) => Ok(crate::configuration::cloud_run_for(pool, Some(settings_key)).await.map(|config| config.region)),
     }
 }
 

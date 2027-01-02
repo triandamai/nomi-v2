@@ -152,6 +152,21 @@ impl LlmError {
         }))
     }
 
+    /// The status of an error a gateway put inside a reply it had already called a success. Some
+    /// give it as a number, others only in words.
+    pub(crate) fn status_inside_a_reply(chunk: &serde_json::Value) -> Option<reqwest::StatusCode> {
+        let error = chunk.get("error").filter(|error| !error.is_null())?;
+        let said = ["code", "type", "status"].into_iter().filter_map(|name| error.get(name));
+        said.filter_map(|said| match said.as_str() {
+            Some("invalid_request" | "invalid_request_error" | "bad_request") => Some(400),
+            Some("payment_required") => Some(402),
+            Some(number) => number.parse().ok(),
+            None => said.as_u64().and_then(|number| number.try_into().ok()),
+        })
+        .filter_map(|status| reqwest::StatusCode::from_u16(status).ok())
+        .find(|status| status.is_client_error() || status.is_server_error())
+    }
+
     /// Whether trying the same request again later may work: the provider couldn't be reached,
     /// timed out, was rate limited or overloaded, or failed on its side (5xx). Bad requests,
     /// rejected keys and a used-up allowance are final.

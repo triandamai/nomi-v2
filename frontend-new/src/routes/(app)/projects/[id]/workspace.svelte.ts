@@ -9,6 +9,7 @@ import type {
 	AnalyticsRangeKey,
 	BoardColumn,
 	DeployOverview,
+	HostingMap,
 	ExportSummary,
 	IssueBoard,
 	MetricsRange,
@@ -107,6 +108,7 @@ export type ToolSheet =
 	| 'memory'
 	| 'usage'
 	| 'database'
+	| 'hosting'
 	| 'settings'
 	| 'people'
 	| 'environment';
@@ -350,6 +352,12 @@ export class Workspace {
 			if (this.sheet === 'database' && this.canRead) void this.loadDatabase(this.dbSource, this.dbTable);
 		});
 		$effect(() => {
+			if (this.sheet !== 'hosting' || !this.project.id) return;
+			void this.liveUrl;
+			void this.liveNumber;
+			untrack(() => void this.loadHosting());
+		});
+		$effect(() => {
 			if (this.sheet !== 'branding' || !this.projectId) return;
 			untrack(() => void this.loadBranding());
 		});
@@ -469,8 +477,10 @@ export class Workspace {
 				if (event || openedBefore) project.schedule();
 				if (!event) openedBefore = true;
 			});
+			const stopSteps = link.onPublishStep((publish, step) => this.#publishReached(publish, step));
 			return () => {
 				stop();
+				stopSteps();
 				project.cancel();
 			};
 		});
@@ -529,6 +539,11 @@ export class Workspace {
 			.slice(0, 2)
 			.toUpperCase() || '·',
 	);
+
+	#publishReached(publish: string, step: string) {
+		if (!this.deploy?.publishes.some((one) => one.id === publish)) return;
+		this.deploy = { ...this.deploy, publishes: this.deploy.publishes.map((one) => (one.id === publish && one.status === 'running' ? { ...one, step } : one)) };
+	}
 
 	#deployKnown(next: DeployOverview | null) {
 		this.deploy = next;
@@ -2376,6 +2391,19 @@ export class Workspace {
 	analyticsData = $state<ProjectAnalyticsOverview | null>(null);
 	analyticsLoading = $state(false);
 	analyticsFailed = $state(false);
+	hosting = $state<{ project: string; map: HostingMap } | null>(null);
+	hostingFailed = $state(false);
+	async loadHosting() {
+		const id = this.project.id;
+		if (this.hosting?.project !== id) this.hosting = null;
+		this.hostingFailed = false;
+		const response = await fetch(`/projects/${encodeURIComponent(id)}/hosting`).catch(() => null);
+		const map = response?.ok ? ((await response.json().catch(() => null)) as HostingMap | null) : null;
+		if (id !== this.project.id) return;
+		if (map) this.hosting = { project: id, map };
+		else this.hostingFailed = true;
+	}
+
 	async loadAnalytics(range: AnalyticsRangeKey = this.analyticsRange) {
 		this.analyticsRange = range;
 		this.analyticsLoading = true;

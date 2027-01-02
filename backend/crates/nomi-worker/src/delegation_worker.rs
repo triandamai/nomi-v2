@@ -147,17 +147,13 @@ fn extract_project_id(task: &str) -> Option<Uuid> {
 }
 
 pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3Config>, settings_key: [u8; 32], http_client: reqwest::Client, database_url: String, project_storage: nomi_storage::ProjectStore) {
-    let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
-        Ok(listener) => listener,
+    let wake = match crate::pg_wake::PgWake::connect(&database_url, &[NOTIFY_CHANNEL], "delegation worker").await {
+        Ok(wake) => wake,
         Err(e) => {
             tracing::error!(error = %e, "delegation worker: failed to connect LISTEN client; not started");
             return;
         }
     };
-    if let Err(e) = listener.listen(NOTIFY_CHANNEL).await {
-        tracing::error!(error = %e, "delegation worker: failed to LISTEN on agent_delegations_channel; not started");
-        return;
-    }
     tracing::info!("delegation worker: listening for new agent delegations");
 
     let registry = nomi_server::build_agent_registry_with_runtime(&pool, project_storage.clone(), nomi_server::build_tool_catalog(project_storage), settings_key, http_client.clone());
@@ -167,8 +163,9 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
 
     loop {
         tokio::select! {
-            _ = tokio::time::timeout(POLL_FALLBACK_INTERVAL, listener.recv()) => {}
+            _ = wake.notified() => {}
             _ = finished.notified() => {}
+            _ = tokio::time::sleep(POLL_FALLBACK_INTERVAL) => {}
         }
 
         match queue::reclaim_lost(&pool, Jobs::Delegations).await {

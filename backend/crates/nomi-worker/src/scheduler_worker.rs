@@ -4,7 +4,6 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use sqlx::pool::PoolConnection;
-use sqlx::postgres::PgListener;
 use sqlx::{PgPool, Postgres};
 use uuid::Uuid;
 
@@ -248,9 +247,9 @@ async fn claim_any(pool: &PgPool) -> Result<Option<ClaimedJob>, sqlx::Error> {
     }
 }
 
-async fn until_due_or_asked(listener: &mut Option<PgListener>) {
-    let Some(asked) = listener else { return tokio::time::sleep(POLL_INTERVAL).await };
-    let _ = tokio::time::timeout(POLL_INTERVAL, asked.recv()).await;
+async fn until_due_or_asked(wake: Option<&crate::pg_wake::PgWake>) {
+    let Some(asked) = wake else { return tokio::time::sleep(POLL_INTERVAL).await };
+    let _ = tokio::time::timeout(POLL_INTERVAL, asked.notified()).await;
 }
 
 pub async fn run(
@@ -265,15 +264,16 @@ pub async fn run(
     tracing::info!("scheduler worker: polling for due reminders every {:?}", POLL_INTERVAL);
     let registry = nomi_server::build_agent_registry(&pool, project_storage.clone(), nomi_server::build_tool_catalog(project_storage));
 
-    let mut asked = PgListener::connect_with(&pool).await.ok();
-    if let Some(listener) = asked.as_mut() {
-        if let Err(e) = listener.listen(RUN_REQUESTED_CHANNEL).await {
+    let asked = match crate::pg_wake::PgWake::connect_with(&pool, &[RUN_REQUESTED_CHANNEL], "scheduler worker").await {
+        Ok(wake) => Some(wake),
+        Err(e) => {
             tracing::warn!(error = %e, "scheduler worker: test runs wait for the next poll");
+            None
         }
-    }
+    };
 
     loop {
-        until_due_or_asked(&mut asked).await;
+        until_due_or_asked(asked.as_ref()).await;
         if let Err(e) = release_interrupted(&pool).await {
             tracing::error!(error = %e, "scheduler worker: couldn't release runs a restart cut off");
         }

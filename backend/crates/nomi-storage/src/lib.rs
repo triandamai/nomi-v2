@@ -76,12 +76,21 @@ pub async fn build_from(get: impl Fn(&str) -> Option<String>) -> Option<S3Config
         .load()
         .await;
 
-    let mut s3_builder = S3ConfigBuilder::from(&sdk_config);
+    let mut s3_builder = S3ConfigBuilder::from(&sdk_config).stalled_stream_protection(
+        aws_sdk_s3::config::StalledStreamProtectionConfig::enabled()
+            .grace_period(Duration::from_secs(20))
+            .build(),
+    );
     if let Some(endpoint) = endpoint_url.clone() {
         // S3-compatible services (Shipyard, R2, MinIO, ...) are usually addressed with
         // path-style URLs (host/bucket/key) rather than AWS's virtual-hosted-style
-        // (bucket.host/key) — force it whenever a custom endpoint is in play.
-        s3_builder = s3_builder.endpoint_url(endpoint).force_path_style(true);
+        // (bucket.host/key), and many reject AWS SDK's default flexible CRC32 checksums —
+        // force path-style and WhenRequired checksums whenever a custom endpoint is in play.
+        s3_builder = s3_builder
+            .endpoint_url(endpoint)
+            .force_path_style(true)
+            .request_checksum_calculation(aws_sdk_s3::config::RequestChecksumCalculation::WhenRequired)
+            .response_checksum_validation(aws_sdk_s3::config::ResponseChecksumValidation::WhenRequired);
     }
 
     Some(S3Config {
