@@ -67,6 +67,7 @@ const PROJECT_SLUG_ALIASES = new Map([
 
 let buildProjectOrgId = BUILD_ORG_ID;
 let createdSeq = 1;
+let stubPlanModels = null;
 const stubPreferences = {
 	theme: 'system',
 	language: 'en',
@@ -1262,6 +1263,7 @@ const server = createServer((req, res) => {
 						'nomi:admin:waitlist:[view,write,manage]',
 						'nomi:admin:observability:[view]',
 						'nomi:admin:projects:[view]',
+						'nomi:admin:plans:[view,write,manage]',
 						'nomi:admin:models:[view,write,manage]',
 						'nomi:admin:configuration:[view,write,manage]',
 					],
@@ -1487,6 +1489,18 @@ const server = createServer((req, res) => {
 			return sendJson(res, 200, { models: models.filter((each) => !gone.has(each.id)) });
 		}
 		return sendJson(res, 200, { id, email: 'sari@kopikita.id', created_at: '2026-06-01T08:00:00Z', is_platform_admin: false, display_name: 'Sari', username: 'sari', plan_name: 'Starter', custom_quota: false, monthly_tokens: 1_000_000, tokens_used: 120_000, tokens_all_time: 500_000, project_count: 2, permissions: [], memberships: [] });
+	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/plans')) {
+		const plan = (id, name, over) => ({ id, slug: id, name, description: '', monthly_tokens: 5_000_000, price_label: '', price_idr: null, features: ['5M tokens'], card_tone: 'glow', promo_label: null, promo_price_label: null, promo_price_idr: null, promo_ends_at: null, is_default: false, is_active: true, sort_order: 0, monthly_pictures: 10, max_projects: null, max_orgs: null, max_org_members: null, max_custom_crew: null, max_storage_mb: null, custom_domain: true, sandbox_size: null, all_models: true, model_ids: [], models: { chat: null, files: null, coding: null, design: null, design_pictures: null, make_pictures: null }, subscribers: 3, ...over });
+		if (req.method === 'PUT') {
+			let sent = '';
+			req.on('data', (chunk) => (sent += chunk));
+			return req.on('end', () => {
+				stubPlanModels = JSON.parse(sent).models;
+				sendJson(res, 200, plan('pro', 'Pro', { models: stubPlanModels }));
+			});
+		}
+		return sendJson(res, 200, [plan('free', 'Free', { is_default: true }), plan('pro', 'Pro', stubPlanModels ? { models: stubPlanModels } : {})]);
 	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/models')) {
 		if (req.method === 'DELETE') return res.writeHead(204).end();

@@ -184,6 +184,19 @@ describe('a plan', () => {
 		expect(planToInput(pro, { is_active: false })).toMatchObject({ monthly_pictures: 100, is_active: false });
 	});
 
+	it('gives each kind of work the model picked for it, and the default where none is', async () => {
+		const jobs = { job_chat: 'm1', job_files: '', job_coding: 'm2', job_design: '', job_design_pictures: '', job_make_pictures: 'meta/muse-image-2' };
+		const { api, event: saving } = event('p1', { form: { ...form, ...jobs }, answer: () => json(plan) });
+		expect(await actions.save(saving)).toMatchObject({ ok: true });
+		const models = { chat: 'm1', files: null, coding: 'm2', design: null, design_pictures: null, make_pictures: 'meta/muse-image-2' };
+		expect(api.calls[0].body).toMatchObject({ models });
+		expect(planToInput({ ...plan, models } as unknown as Plan, { is_active: false })).toMatchObject({ models });
+
+		const older = event('p1', { form, answer: () => json(plan) });
+		await actions.save(older.event);
+		expect(older.api.calls[0].body).not.toHaveProperty('models');
+	});
+
 	it('deletes a plan and goes back to the list, or says why it can’t', async () => {
 		const gone = event('p1', { answer: () => new Response(null, { status: 204 }) });
 		expect(await thrown(() => actions.delete(gone.event))).toMatchObject({ status: 303, location: '/admin/plans' });

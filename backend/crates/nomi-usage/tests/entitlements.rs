@@ -159,3 +159,28 @@ async fn models_follow_the_plan_and_plan_models_round_trip(pool: PgPool) {
     let cleared = plans::update_plan(&pool, created.id, &everything.validate().unwrap()).await.unwrap().unwrap();
     assert!(cleared.model_ids.is_empty() && cleared.all_models && cleared.sandbox_size.is_none());
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_plan_keeps_its_models_for_each_job(pool: PgPool) {
+    let user = person(&pool).await;
+    let model: Uuid = sqlx::query_scalar(
+        "INSERT INTO admin_llm_models (label, provider, model_id, api_key_encrypted, is_default, updated_by) VALUES ('A', 'anthropic', 'x', '\\x00', false, $1) RETURNING id",
+    )
+    .bind(user)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let models = plans::PlanModels { chat: Some(model), files: Some(model), make_pictures: Some("meta/muse-image-2".into()), ..Default::default() };
+    let with = PlanInput { models: Some(models.clone()), all_models: false, ..plan_input("paid") };
+    let plan = plans::create_plan(&pool, &with.validate().unwrap()).await.unwrap();
+    assert_eq!(plan.models, models);
+    assert!(entitlements::model_allowed(&entitlements::Entitlements::from_plan(&plan), model), "the chat model of the plan can be picked");
+
+    let kept = plans::update_plan(&pool, plan.id, &plan_input("paid")).await.unwrap().unwrap();
+    assert_eq!(kept.models, models, "a change that doesn't mention them leaves them");
+    let cleared = PlanInput { models: Some(plans::PlanModels { files: Some(model), make_pictures: Some(" ".into()), ..Default::default() }), ..plan_input("paid") };
+    let cleared = plans::update_plan(&pool, plan.id, &cleared.validate().unwrap()).await.unwrap().unwrap();
+    assert_eq!(cleared.models, plans::PlanModels { files: Some(model), ..Default::default() });
+    sqlx::query("DELETE FROM admin_llm_models WHERE id = $1").bind(model).execute(&pool).await.unwrap();
+    assert_eq!(plans::get_plan(&pool, plan.id).await.unwrap().unwrap().models, plans::PlanModels::default());
+}
