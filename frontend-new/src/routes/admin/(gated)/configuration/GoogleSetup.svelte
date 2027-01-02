@@ -66,8 +66,8 @@
 	});
 
 	const LOOK = {
-		not_started: { kind: 'idle', label: m.admin_cfg_relay_production_not_set_up, action: m.admin_google_setup_action },
-		running: { kind: 'attention', label: m.admin_cfg_relay_production_setting_up, action: m.admin_cfg_relay_production_setting_up },
+		not_started: { kind: 'idle', label: m.admin_google_setup_idle, action: m.admin_google_setup_action },
+		running: { kind: 'attention', label: m.admin_google_setup_running, action: m.admin_google_setup_running },
 		ready: { kind: 'live', label: m.admin_cfg_check_ready, action: m.admin_google_setup_again },
 		failed: { kind: 'failed', label: m.admin_google_setup_stopped, action: m.admin_google_setup_continue },
 	} as const;
