@@ -6,7 +6,7 @@
 - **Backend:** `GET /api/showcase`, `PUT /api/projects/:id/showcase`, `POST /api/showcase/:id/remix`, `POST /api/projects`
 - **Preview:** `/flows?story=HOME-06`
 - **Flow:** `docs/ux/flows/HOME-06-explore-and-remix.flow.json`
-- **PR:** none yet
+- **PR:** `#810`
 - **E2E:** none yet
 
 ## User story
