@@ -103,6 +103,6 @@ async fn main() {
     let runner = BoatBuildRunner::with_provider(Arc::new(Container(container.clone())), Size::Default);
     let artifact = RoutingBuildRunner::with_runners(vec![Arc::new(runner) as Arc<dyn AppBuildRunner>], vec![BuildRunnerKind::Boat]).build_node_project(&request).await.expect("the starter builds");
     let target = RegistryTarget::new(registry, &format!("starters/{stack}"), "unused-by-a-local-registry").expect("a registry");
-    let image = ImageRequest { base_image: nomi_fly::DEFAULT_RUNTIME_IMAGE.into(), project_id: Uuid::nil(), publish_id: Uuid::nil(), source_digest: hex::encode(Sha256::digest(&snapshot.archive)), artifact: &artifact, secrets: &[] };
+    let image = ImageRequest { base_image: nomi_cloudrun::DEFAULT_RUNTIME_IMAGE.into(), project_id: Uuid::nil(), publish_id: Uuid::nil(), source_digest: hex::encode(Sha256::digest(&snapshot.archive)), artifact: &artifact, secrets: &[] };
     println!("{}", publish_image(&target, image).await.expect("the image is pushed").reference);
 }
