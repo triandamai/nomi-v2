@@ -217,6 +217,8 @@ describe('hosting and build runner configuration helpers', () => {
 		expect(sectionLabel('sumopod')).toEqual({ title: 'App databases', description: expect.stringContaining('Sumopod') });
 		expect(fieldLabel('sumopod', 'dev_transaction_pooler_url')).toBe('Shared database pooler address');
 		expect(fieldLabel('sumopod', 'dev_direct_url')).toBe('Shared database direct address');
+		expect(fieldLabel('sumopod', 'prod_transaction_pooler_url')).toBe('Production database pooler address');
+		expect(fieldLabel('sumopod', 'prod_direct_url')).toBe('Production database direct address');
 	});
 
 	it('orders primary build runner followed by enabled fallbacks', () => {

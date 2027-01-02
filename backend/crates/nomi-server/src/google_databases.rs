@@ -1,5 +1,5 @@
-//! Databases of published apps, on the shared PostgreSQL server an operator saved under
-//! Admin → App databases, the one development uses too. Every app that talks to Postgres itself
+//! Databases of published apps, on the PostgreSQL server an operator saved under Admin → App
+//! databases: production's, or development's while production has none of its own. Every app that talks to Postgres itself
 //! gets a database and a login of its own there the first time it's published; nobody else's login
 //! opens it. A server at Google (Cloud SQL) is used instead only when its address is saved under
 //! App hosting; apps then reach it at its private address.
@@ -18,12 +18,14 @@ use crate::workspace_database::{make, own_address, MadeFor};
 
 const PREFIX: &str = "nomi_app_";
 const SHARED: &str = "the shared database server";
+const PRODUCTION: &str = "the production database server";
+const AT_GOOGLE: &str = "the database server at Google";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
 /// For one app: three instances with an ordinary pool each still leave room for a migration.
 const MOST_CONNECTIONS: u32 = 32;
 
 /// What an operator has to do while no server is set.
-pub(crate) const NO_SERVER: &str = "Save the shared database's direct address in Admin → Configuration → App databases.";
+pub(crate) const NO_SERVER: &str = "Save the production database's direct address in Admin → Configuration → App databases.";
 
 pub(crate) struct Server {
     admin: Url,
@@ -44,12 +46,18 @@ pub(crate) struct Addresses {
 fn at_google(section: &Section) -> Option<Server> {
     let admin = checked(&section.get("gcp_sql_admin_url")?)?;
     let private_host = section.get("gcp_sql_private_host").map(|host| host.trim().to_string()).filter(|host| !host.is_empty());
-    Some(Server { admin, private_host, pooler: None, called: "the database server at Google" })
+    Some(Server { admin, private_host, pooler: None, called: AT_GOOGLE })
 }
 
-fn shared(section: &Section) -> Option<Server> {
+/// Production's own server, else the one development uses. A production address nobody can read is
+/// an error: falling back would put published apps next to development without anyone noticing.
+fn shared(section: &Section) -> Result<Option<Server>, String> {
     let address = |field: &str| section.get(field).and_then(|raw| checked(&raw));
-    Some(Server { admin: address("dev_direct_url")?, private_host: None, pooler: address("dev_transaction_pooler_url"), called: SHARED })
+    if section.get("prod_direct_url").is_some() {
+        let admin = address("prod_direct_url").ok_or("The production database's direct address isn't a PostgreSQL address. Save it again in Admin → Configuration → App databases.")?;
+        return Ok(Some(Server { admin, private_host: None, pooler: address("prod_transaction_pooler_url"), called: PRODUCTION }));
+    }
+    Ok(address("dev_direct_url").map(|admin| Server { admin, private_host: None, pooler: address("dev_transaction_pooler_url"), called: SHARED }))
 }
 
 pub(crate) async fn server(pool: &PgPool, settings_key: &[u8; 32]) -> Result<Option<Server>, String> {
@@ -58,7 +66,7 @@ pub(crate) async fn server(pool: &PgPool, settings_key: &[u8; 32]) -> Result<Opt
         return Ok(Some(server));
     }
     let section = app_database::shared_server(pool, settings_key).await.map_err(|_| "the shared database's settings couldn't be read".to_string())?;
-    Ok(shared(&section))
+    shared(&section)
 }
 
 pub(crate) fn new_password() -> String {
@@ -124,15 +132,22 @@ impl Server {
     /// Whether its administrator can make databases and logins, and apps have a private way in.
     pub(crate) async fn check(&self) -> Result<(), String> {
         let mut admin = connect(self.admin.as_str()).await.ok_or("The database server didn't answer. Check its address, and that it accepts connections from this server.")?;
-        let may: bool = sqlx::query_scalar("SELECT rolsuper OR (rolcreatedb AND rolcreaterole) FROM pg_roles WHERE rolname = current_user")
+        let (login, databases, logins): (String, bool, bool) = sqlx::query_as("SELECT rolname::text, rolsuper OR rolcreatedb, rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user")
             .fetch_one(&mut admin)
             .await
             .map_err(|_| "The database server didn't say what its administrator may do.".to_string())?;
         let _ = admin.close().await;
-        if !may {
-            return Err("The login in the direct address can't make databases and logins. Use one with CREATEDB and CREATEROLE.".into());
+        let lacks = match (databases, logins) {
+            (true, true) => None,
+            (true, false) => Some(("logins, and every app needs one of its own", "CREATEROLE")),
+            (false, true) => Some(("databases", "CREATEDB")),
+            (false, false) => Some(("databases and logins", "CREATEDB CREATEROLE")),
+        };
+        if let Some((what, rights)) = lacks {
+            let login = login.replace('"', "\"\"");
+            return Err(format!("The login in the direct address can't make {what}. Ask whoever runs the server to run this as its administrator: ALTER ROLE \"{login}\" {rights};"));
         }
-        if self.called != SHARED && !self.has_private_address() {
+        if self.called == AT_GOOGLE && !self.has_private_address() {
             return Err("Add the server's private address: apps reach their database through it.".into());
         }
         Ok(())
@@ -186,7 +201,7 @@ pub(crate) async fn assign(pool: &PgPool, settings_key: &[u8; 32], project_id: U
     }
     let name = name_for(project_id, environment);
     let addresses = server.ensure_for_app(&name, &new_password()).await?;
-    app_database::keep_made(pool, settings_key, project_id, environment, &format!("{}: {name}", if server.called == SHARED { "Shared database" } else { "Google Cloud SQL" }), &addresses).await.map_err(unsaved)?;
+    app_database::keep_made(pool, settings_key, project_id, environment, &format!("{}: {name}", match server.called { AT_GOOGLE => "Google Cloud SQL", PRODUCTION => "Production database", _ => "Shared database" }), &addresses).await.map_err(unsaved)?;
     turn.commit().await.map_err(unsaved)?;
     tracing::info!(%project_id, environment, database = %name, event = "database.provisioned", "a published app's own database is ready");
     crate::project_events::changed(project_id, "database.provisioned");

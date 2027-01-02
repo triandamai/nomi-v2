@@ -259,9 +259,9 @@ pub const SANDBOX: SectionDef = SectionDef {
     ],
 };
 
-/// The shared Sumopod PostgreSQL instance used during development. SSR uses the transaction
-/// pooler; schema changes and migrations use the direct connection. Production URLs are assigned
-/// per published app and are not stored in this global section.
+/// The shared Sumopod PostgreSQL instance, where every app gets databases of its own. SSR uses the
+/// transaction pooler; schema changes and migrations use the direct connection. Published apps use
+/// the `prod_` addresses once the direct one is set, and development's until then.
 pub const SUMOPOD: SectionDef = SectionDef {
     name: "sumopod",
     fields: &[
@@ -271,6 +271,12 @@ pub const SUMOPOD: SectionDef = SectionDef {
             Kind::Secret,
         ),
         field("dev_direct_url", "SUMOPOD_DEV_DIRECT_URL", Kind::Secret),
+        field(
+            "prod_transaction_pooler_url",
+            "SUMOPOD_PROD_TRANSACTION_POOLER_URL",
+            Kind::Secret,
+        ),
+        field("prod_direct_url", "SUMOPOD_PROD_DIRECT_URL", Kind::Secret),
     ],
 };
 

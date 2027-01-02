@@ -1415,6 +1415,7 @@ const server = createServer((req, res) => {
 			];
 			return sendJson(res, 200, { success: !empty, message: empty ? "2 parts aren't ready yet." : 'Everything a publish to Google needs is ready.', checks });
 		}
+		if (at === '/sumopod' && req.method === 'PUT') return sendJson(res, 200, { name: 'sumopod', fields: [] });
 		if (at === '/relay/dev') return sendJson(res, 200, { shipyard_configured: true, images_configured: true, can_provision: true, state: 'ready', url: 'https://nomi-dev-relay.shipyard.test', version: '0.1.5', shipyard_org: 'nomi-platform', shipyard_app: 'nomi-dev-relay', step: null, error: null, updated_at: null });
 		if (at === '/build_runner/shipyard') return sendJson(res, 200, { configured: true, shipyard_available: true, url: 'https://nomi-build-runner.shipyard.test' });
 		const one = (name, kind = 'text', value = null, choices = undefined) => ({ name, env: name.toUpperCase(), kind, value: kind === 'secret' ? null : value, set: value !== null, source: value === null ? 'none' : 'saved', choices });
@@ -1422,6 +1423,7 @@ const server = createServer((req, res) => {
 		return sendJson(res, 200, {
 			can_manage: true,
 			sections: [
+				{ name: 'sumopod', fields: [one('dev_transaction_pooler_url', 'secret', 'kept'), one('dev_direct_url', 'secret', 'kept'), one('prod_transaction_pooler_url', 'secret'), one('prod_direct_url', 'secret')] },
 				{ name: 'relay', fields: [one('relay_image', 'text', 'docker.io/nomi/relay'), one('functions_image', 'text', 'docker.io/nomi/relay-functions'), one('version', 'text', '0.1.6')] },
 				{ name: 'build_runner', fields: [one('primary', 'choice', 'boat', ['boat', 'fly', 'shipyard', 'cloud_build']), toggle('boat_enabled', 'on'), toggle('fly_enabled', 'off'), toggle('shipyard_enabled', 'on'), toggle('cloud_build_enabled', null), one('timeout_secs', 'number'), one('cloud_build_bucket', 'text', 'nomi-builds'), one('cloud_build_region')] },
 				{ name: 'hosting', fields: [one('provider', 'choice', 'cloud_run', ['shipyard', 'cloudflare', 'fly', 'cloud_run']), one('gcp_service_account_key', 'secret', 'kept'), one('gcp_region', 'text', 'asia-southeast2'), one('gcp_image_repository', 'text', 'asia-southeast2-docker.pkg.dev/nomi/apps'), one('gcp_sql_admin_url', 'secret', 'kept'), one('gcp_sql_private_host', 'text', '10.20.0.3'), one('gcp_vpc_network')] },

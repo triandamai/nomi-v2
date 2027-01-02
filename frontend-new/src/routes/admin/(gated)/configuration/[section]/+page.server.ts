@@ -99,11 +99,13 @@ async function databasePlace(event: RequestEvent) {
 export const actions: Actions = {
 	save: async (event) => {
 		const routeSection = sectionNameFromSlug(event.params.section);
-		const read = sectionValues(await event.request.formData(), routeSection);
+		const form = await event.request.formData();
+		const read = sectionValues(form, routeSection);
+		const part = field(form, 'part');
 		if (!read) return refuse('save', m.admin_config_section_invalid(), { section: routeSection ?? '' });
 		const saved = await send(event, `/api/admin/configuration/${read.section}`, 'PUT', { values: read.values });
-		if (!saved.ok) return failed('save', read.section, saved.problem);
-		return { action: 'save', ok: true as const, data: { section: read.section } };
+		if (!saved.ok) return fail(saved.problem.status >= 400 ? saved.problem.status : 500, { action: 'save', section: read.section, part, ok: false as const, problem: saved.problem });
+		return { action: 'save', ok: true as const, data: { section: read.section, ...(part && { part }) } };
 	},
 
 	test: async (event) => {
