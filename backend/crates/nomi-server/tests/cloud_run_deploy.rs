@@ -1172,3 +1172,69 @@ async fn deleting_a_project_in_admin_queues_its_shipyard_app_and_files(pool: PgP
         assert!(queued.iter().any(|(kind, target, _)| kind == "project_prefix" && target.trim_end_matches('/') == prefix), "{prefix} isn't in {queued:?}");
     }
 }
+
+/// Published apps and development can each have addresses of their own.
+#[sqlx::test(migrations = "../../migrations")]
+async fn published_apps_use_the_production_address_once_there_is_one(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let save = |values: Value| world.call("PUT", "/api/admin/configuration/sumopod", Some(json!({ "values": values })));
+    let database = || async {
+        let tested = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await.1;
+        let found = tested["checks"].as_array().unwrap().iter().find(|one| one["part"] == "database").unwrap().clone();
+        (found["ok"].as_bool().unwrap(), found["message"].as_str().unwrap().to_string())
+    };
+
+    // Development's answers and production's doesn't: production must not quietly use the other.
+    let server = world.with_shared_database().await;
+    assert!(database().await.0, "without one, it's the shared address");
+    assert_eq!(save(json!({ "prod_direct_url": "postgres://a:hunter2@127.0.0.1:1/postgres" })).await.0, StatusCode::OK);
+    let (ok, why) = database().await;
+    assert!(!ok && why.contains("didn't answer"), "{why}");
+
+    // And the other way around.
+    let admin = server_url();
+    assert_eq!(save(json!({ "prod_direct_url": admin.as_str(), "dev_direct_url": "postgres://a:b@127.0.0.1:1/postgres" })).await.0, StatusCode::OK);
+    assert!(database().await.0);
+    let app = world.project("Kopi", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    let (_, status, _, error, _) = world.publish(app).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    let made: reqwest::Url = world.cloud.lock().unwrap().secrets[&format!("nomi-{}-database-production", app.simple())][0].parse().unwrap();
+    assert_eq!((made.host_str(), made.port()), (admin.host_str(), admin.port()));
+    for what in ["DATABASE", "ROLE"] {
+        sqlx::query(&format!("DROP {what} \"{}\"{}", made.username(), if what == "DATABASE" { " WITH (FORCE)" } else { "" })).execute(&server).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_production_address_that_cant_work_is_refused_when_its_saved(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let save = |values: Value| world.call("PUT", "/api/admin/configuration/sumopod", Some(json!({ "values": values })));
+    for wrong in [json!({ "prod_direct_url": "db.sumopod.test:5432" }), json!({ "prod_direct_url": "mysql://u:hunter2@h/db" }), json!({ "prod_transaction_pooler_url": "postgres://u:hunter2@h:6543/db" })] {
+        let (status, why) = save(wrong.clone()).await;
+        assert!(status.is_client_error(), "{wrong}");
+        assert!(!why.to_string().contains("hunter2"), "{why}");
+    }
+    let both = json!({ "prod_direct_url": "postgres://u:p@h/db", "prod_transaction_pooler_url": "postgres://u:p@h:6543/db" });
+    assert_eq!(save(both).await.0, StatusCode::OK);
+    assert_eq!(save(json!({ "prod_direct_url": "", "prod_transaction_pooler_url": "postgres://u:p2@h:6543/db" })).await.0, StatusCode::OK, "the direct one is saved already");
+}
+
+/// A host may let a login make databases but not logins, and every app needs a login of its own.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_login_is_told_exactly_which_right_it_lacks(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let server = world.with_shared_database().await;
+    for (rights, lacks, has) in [("CREATEDB NOCREATEROLE", "CREATEROLE", "CREATEDB"), ("NOCREATEDB CREATEROLE", "CREATEDB", "CREATEROLE"), ("NOCREATEDB NOCREATEROLE", "CREATEDB CREATEROLE", "")] {
+        let name = format!("nomi_test_{}", uuid::Uuid::new_v4().simple());
+        sqlx::query(&format!("CREATE ROLE {name} LOGIN {rights} PASSWORD 'pw'")).execute(&server).await.unwrap();
+        let mut address = server_url();
+        address.set_username(&name).unwrap();
+        address.set_password(Some("pw")).unwrap();
+        world.call("PUT", "/api/admin/configuration/sumopod", Some(json!({ "values": { "prod_direct_url": address.as_str() } }))).await;
+        let tested = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await.1;
+        let why = tested["checks"].as_array().unwrap().iter().find(|one| one["part"] == "database").unwrap()["message"].as_str().unwrap().to_string();
+        sqlx::query(&format!("DROP ROLE {name}")).execute(&server).await.unwrap();
+        assert!(why.contains(&format!("ALTER ROLE \"{name}\" {lacks};")), "{why}");
+        assert!(has.is_empty() || !why.contains(has), "{why}");
+    }
+}

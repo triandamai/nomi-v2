@@ -16,13 +16,15 @@
 
 	type Props = {
 		section: ConfigSection;
+		/** One card of a section that has several: its name and its own words. */
+		part?: { name: string; title: string; description: string };
 		canManage: boolean;
 		feedback: SaveFeedback;
 		testFeedback: TestFeedback;
 	};
-	let { section, canManage, feedback, testFeedback }: Props = $props();
+	let { section, part, canManage, feedback, testFeedback }: Props = $props();
 
-	const label = $derived(sectionLabel(section.name));
+	const label = $derived(part ?? sectionLabel(section.name));
 
 	const source = (field: ConfigField) =>
 		field.source === 'saved'
@@ -56,6 +58,7 @@
 
 <form method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
 	<input type="hidden" name="section" value={section.name} />
+	{#if part}<input type="hidden" name="part" value={part.name} />{/if}
 	<button type="submit" formaction="?/test" data-test hidden tabindex="-1" aria-hidden="true"></button>
 	<FormSection title={label.title} description={label.description} footer={canManage ? actions : undefined}>
 		<div class="grid gap-4 sm:grid-cols-2">
