@@ -643,6 +643,55 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 	});
 
+	it('keeps the phone header’s status on one line at 320', async () => {
+		await page.viewport(320, 568);
+		setupFetch();
+		const publish = (version: number, status: string, is_live: boolean) => ({ id: `pub-${version}`, version, environment: 'production', status, is_live, can_roll_back: false, rollback_of_version: null, created_at: '2026-12-18T09:00:00Z', finished_at: '2026-12-18T09:01:00Z', error: null, failure: null });
+		const { container } = await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ phone: true, liveUrl: 'https://kopi.apps.nomi.build', publishes: [publish(4, 'failed', false), publish(3, 'succeeded', true)] }) } });
+		await expect.element(page.getByText(/live · deploy #3/)).toBeVisible();
+		expect(container.querySelector('.ws-m-status')!.getBoundingClientRect().height).toBeLessThan(24);
+	});
+
+	describe('a failed publish in the chat', () => {
+		const publish = (version: number, at: string, patch: Record<string, unknown> = {}) => ({
+			id: `pub-${version}`, version, environment: 'production', status: 'failed', is_live: false, can_roll_back: false, rollback_of_version: null, created_by: 'Mario', started_by_agent: null,
+			error: null, failure: { step: 'cloud_run_deploy', message: `Reason ${version}`, tail: [] }, created_at: at, finished_at: at, ...patch,
+		});
+		const said = (id: string, sender: 'user' | 'assistant', content: string, at: string, blocks: unknown[] | null = null) => ({ id, sender, content, content_html: `<p>${content}</p>`, content_blocks: blocks, created_at: at, my_feedback: null, agent_display_name: sender === 'user' ? null : 'Nomi', memory_count: 0 });
+		const note = (id: string, at: string) => said(id, 'assistant', 'Publishing to production failed while building', at, [{ kind: 'project_event', event: 'deploy', ok: false, environment: 'production', text: '' }]);
+		const open = async (phone: boolean, publishes: Record<string, unknown>[], messages: unknown[], requests: unknown[] = []) => {
+			await page.viewport(phone ? 390 : 1280, phone ? 844 : 800);
+			setupFetch();
+			const data = makeData({ phone, publishes });
+			return render(WorkspacePage, { target: mountTarget(), props: { data: { ...data, messages, requests } as unknown as WorkspaceData } });
+		};
+		const below = (upper: Element, lower: Element) => Boolean(upper.compareDocumentPosition(lower) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+		it.each([true, false])('stays where it happened, so a newer message comes below it (phone: %s)', async (phone) => {
+			const { container } = await open(phone, [publish(2, '2026-12-18T09:00:00Z')], [
+				said('u1', 'user', 'Publish it', '2026-12-18T08:59:00Z'),
+				note('n1', '2026-12-18T09:00:01Z'),
+				said('u2', 'user', 'Make the header green', '2026-12-18T09:30:00Z'),
+			]);
+			if (phone) await page.getByRole('radiogroup', { name: 'Chat or preview' }).getByRole('radio', { name: 'Chat' }).click();
+			const card = page.getByRole('alert');
+			await expect.element(card.getByText('Build failed')).toBeVisible();
+			expect(below(card.element(), container.querySelector('[data-message-id="u2"]')!)).toBe(true);
+			expect(below(container.querySelector('[data-message-id="u1"]')!, card.element())).toBe(true);
+			expect(container.querySelector('.ws-together')).toBeNull();
+			expect(container.textContent).not.toContain('Publishing to production failed while building');
+		});
+
+		it('keeps an older failure as a record, with the actions only on the newest', async () => {
+			await open(false, [publish(3, '2026-12-18T09:20:00Z'), publish(2, '2026-12-18T09:00:00Z')], [note('n1', '2026-12-18T09:00:01Z'), note('n2', '2026-12-18T09:20:01Z')]);
+			await expect.element(page.getByText('Reason 2')).toBeVisible();
+			await expect.element(page.getByText('Reason 3')).toBeVisible();
+			expect(page.getByRole('button', { name: 'Fix it' }).elements()).toHaveLength(1);
+			expect(page.getByRole('alert').elements()).toHaveLength(1);
+			await expect.element(page.getByRole('alert').getByText('Reason 3')).toBeVisible();
+		});
+	});
+
 	it.each([
 		[390, 1, ['SW']],
 		[320, 1, ['SW']],
