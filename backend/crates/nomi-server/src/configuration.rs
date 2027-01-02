@@ -458,10 +458,16 @@ pub async fn fly_credentials() -> Option<nomi_fly::FlyAppsConfig> {
 /// Cloud Run as Admin → Configuration → Hosting has it, whichever hosting new apps get: an app
 /// already there is still managed there. `None` until its key and image repository are set.
 pub fn cloud_run_from_section(section: &config::Section) -> Option<nomi_cloudrun::CloudRunConfig> {
+    section.get("gcp_image_repository").filter(|v| !v.trim().is_empty())?;
+    google_from_section(section)
+}
+
+/// Google Cloud as far as it's known: enough to set the rest up.
+pub fn google_from_section(section: &config::Section) -> Option<nomi_cloudrun::CloudRunConfig> {
     let text = |field: &str| section.get(field).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let key = nomi_cloudrun::ServiceAccountKey::parse(&text("gcp_service_account_key")?).ok()?;
     let region = text("gcp_region").unwrap_or_else(|| nomi_cloudrun::DEFAULT_REGION.to_string());
-    let mut cfg = nomi_cloudrun::CloudRunConfig::new(key, &region, &text("gcp_image_repository")?);
+    let mut cfg = nomi_cloudrun::CloudRunConfig::new(key, &region, &text("gcp_image_repository").unwrap_or_default());
     if let Some(memory) = section.number("gcp_memory_mb").filter(|mb| *mb >= nomi_cloudrun::DEFAULT_MEMORY_MB) {
         cfg.memory_mb = memory;
     }

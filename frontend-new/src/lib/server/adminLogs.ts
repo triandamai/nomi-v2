@@ -2,7 +2,7 @@ import type { LogFeed } from '$lib/admin/api';
 import type { ApiEvent } from './api';
 import { getJson, mustLoad } from './admin';
 
-export type LogName = 'sandboxes' | 'turns' | 'builds' | 'deployments';
+export type LogName = 'sandboxes' | 'sandboxes/projects' | 'turns' | 'builds' | 'deployments';
 
 /** One page of an Observability log (observability: view): `?query=&problems=true&page=`, all of it or one project's. */
 export async function loadLog<Entry>(event: ApiEvent & { url: URL }, log: LogName, project?: string) {

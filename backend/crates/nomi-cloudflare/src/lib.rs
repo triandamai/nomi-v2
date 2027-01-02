@@ -488,6 +488,20 @@ impl<'a> CloudflareClient<'a> {
         self.kv_delete(kv_id, &key).await
     }
 
+    /// The routing table the router Worker reads, as its own settings name it. `None` when the
+    /// router isn't deployed in this account.
+    pub async fn router_routes(&self, router: &str) -> Result<Option<String>, CloudflareError> {
+        let path = format!("/accounts/{}/workers/scripts/{}/settings", seg(&self.config.account_id), seg(router));
+        let settings = match self.send_json(reqwest::Method::GET, &path, None).await {
+            Ok(settings) => settings,
+            Err(CloudflareError::NotFound(_)) => return Ok(None),
+            Err(why) => return Err(why),
+        };
+        let bindings = settings["bindings"].as_array().cloned().unwrap_or_default();
+        let routes = bindings.iter().find(|one| one["type"] == "kv_namespace" && one["name"] == "APP_ROUTES");
+        Ok(routes.and_then(|one| one["namespace_id"].as_str()).map(str::to_string))
+    }
+
     async fn kv_put(&self, kv_id: &str, key: &str, value: &Value) -> Result<(), CloudflareError> {
         let path = format!(
             "/accounts/{}/storage/kv/namespaces/{}/values/{}",

@@ -262,6 +262,24 @@ pub async fn provision_shared_production_relay(
     Ok((StatusCode::ACCEPTED, Json(view)))
 }
 
+/// `GET /api/admin/configuration/hosting/google`: how setting up Google Cloud stands.
+pub async fn get_google_setup(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<crate::google_setup::View>, ApiError> {
+    require_admin_owned(&claims, AREA, VIEW)?;
+    crate::google_setup::view(&state.pool, &state.settings_key).await.map(Json).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+/// `POST /api/admin/configuration/hosting/google/setup`: sets it up in the background.
+pub async fn start_google_setup(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<crate::google_setup::Request>,
+) -> Result<(StatusCode, Json<crate::google_setup::View>), ApiError> {
+    require_admin_owned(&claims, AREA, MANAGE)?;
+    let view = crate::google_setup::start(state.pool.clone(), state.http_client.clone(), state.settings_key, claims.sub, req).await?;
+    tracing::info!(user = %claims.sub, state = %view.state, "Google Cloud setup triggered");
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
 /// `POST /api/admin/configuration/hosting/test`: verifies Cloudflare Workers for Platforms
 /// credentials and Dispatch Namespace access using provided or saved values.
 pub async fn test_hosting(

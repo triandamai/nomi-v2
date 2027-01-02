@@ -879,6 +879,14 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::admin_configuration::test_storage),
         )
         .route(
+            "/api/admin/configuration/hosting/google",
+            get(crate::routes::admin_configuration::get_google_setup),
+        )
+        .route(
+            "/api/admin/configuration/hosting/google/setup",
+            post(crate::routes::admin_configuration::start_google_setup),
+        )
+        .route(
             "/api/admin/configuration/hosting/test",
             post(crate::routes::admin_configuration::test_hosting),
         )
@@ -1080,6 +1088,7 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::put(crate::routes::admin_databases::register)
                 .delete(crate::routes::admin_databases::forget),
         )
+        .route("/api/admin/logs/sandboxes/projects", get(crate::routes::admin_logs::sandbox_projects))
         .route("/api/admin/logs/sandboxes", get(crate::routes::admin_logs::sandboxes))
         .route("/api/admin/logs/turns", get(crate::routes::admin_logs::turns))
         .route("/api/admin/logs/builds", get(crate::routes::admin_logs::builds))

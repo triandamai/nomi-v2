@@ -21,6 +21,7 @@
 	import Tabs from '$lib/ds/inputs/Tabs.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
+	import GoogleSetup from './GoogleSetup.svelte';
 	import Tag from '$lib/ds/status/Tag.svelte';
 
 	type SaveFeedback = { ok: true } | { ok: false; detail?: string } | null;
@@ -228,3 +229,7 @@
 		{/if}
 	</FormSection>
 </form>
+
+{#if selectedProvider === 'cloud_run'}
+	<div class="mt-6"><GoogleSetup {canManage} /></div>
+{/if}
