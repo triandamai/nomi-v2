@@ -17,7 +17,8 @@ One strong colour, or one photo of the work, fills the whole screen and one huge
   - the work fills the screen: hands, machine or material, close and in strong colour. The huge line stands at the foot, and the facts and the button share one row under it
   - the prices, sizes, services or dates are the picture: four or five full-width rows, the name at the left edge and the number at the right edge, both huge. Tapping a row turns it to the opposite colours, and the total and the button below follow it
   - the product, cut out of its photo, stands on the full colour between two huge words or in front of the field, taller than the words. Leave it room, so that no letter is covered
-  - tall or wide fields, each another full colour, each holding one product or service.
+  - tall or wide fields, each another full colour, each holding one product or service
+  - two fields meet without a gap: the strong colour with the huge line on it, and a photo that runs to every edge of its own field and carries the same colour. Choose this one when a single photo of the product is strong enough alone.
 
 ## Letters
 - One heavy face with a voice for the huge line: condensed and tall (Anton, Big Shoulders) or wide and heavy (Archivo at 125% width). One plain sans for the rest; Archivo can do both.
@@ -31,6 +32,8 @@ One strong colour, or one photo of the work, fills the whole screen and one huge
 - Every part is full width and about one screen high, answers one question and has an arrangement of its own: the work, then the prices, then how it goes, then where to come. Never use the same arrangement twice in a row.
 - Change the ground each time: photo, colour, light grey, colour. Three or four colours in all.
 - Each part has one huge thing with a quiet row of facts under it. Steps are three short lines, not three cards.
+- A price list can stand beside one near-black block that adds up the order: the choices, the total as its largest number, the button in the strong colour.
+- Photos of the work are very unequal: one large, one or two small beside it, each with a plain line that says what it shows.
 - It ends on the strong colour with address, hours and the button.
 
 ## On a phone
