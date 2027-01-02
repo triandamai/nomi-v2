@@ -139,6 +139,19 @@ pub enum LlmError {
 }
 
 impl LlmError {
+    /// The error in a chunk of a reply that had started with 200, if that's what the chunk is.
+    /// Gateways answer first and say what went wrong inside the stream.
+    pub(crate) fn inside_a_reply(provider: &str, chunk: &serde_json::Value) -> Option<LlmError> {
+        let error = chunk.get("error").filter(|error| !error.is_null())?;
+        let code = error.get("code").and_then(|code| code.as_u64().or_else(|| code.as_str()?.parse().ok()));
+        let status = code.and_then(|code| reqwest::StatusCode::from_u16(code.try_into().ok()?).ok()).filter(|status| status.is_client_error() || status.is_server_error());
+        let said = serde_json::json!({ "error": error });
+        Some(LlmError::ProviderError(match status {
+            Some(status) => format!("{provider} returned {status}: {said}"),
+            None => format!("{provider} stream error: {said}"),
+        }))
+    }
+
     /// Whether trying the same request again later may work: the provider couldn't be reached,
     /// timed out, was rate limited or overloaded, or failed on its side (5xx). Bad requests,
     /// rejected keys and a used-up allowance are final.

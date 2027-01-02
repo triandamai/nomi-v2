@@ -182,3 +182,14 @@ async fn gemini_upload_failures_are_errors() {
         .mount(&inline).await;
     assert!(matches!(provider_at(&inline).complete_stream(media_request(10)).await, Err(LlmError::ProviderError(m)) if m.contains("model says no")));
 }
+
+#[test]
+fn a_new_kimi_or_muse_spark_is_known_to_see_before_the_catalogue_has_it() {
+    use nomi_llm::{media::MediaSupport, ProviderKind};
+    for model in ["kimi-k3.1-pro", "moonshotai/Kimi-K3.1-Pro", "muse-spark-1.4"] {
+        assert!(MediaSupport::infer(&ProviderKind::OpenAiCompatible, model).image, "{model}");
+    }
+    for model in ["muse-video-2", "kimi-k2-thinking"] {
+        assert!(!MediaSupport::infer(&ProviderKind::OpenAiCompatible, model).image, "{model}");
+    }
+}

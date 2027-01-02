@@ -309,3 +309,34 @@ async fn a_key_with_nothing_left_stops_at_the_shortest_useful_reply() {
     assert!(error.to_string().contains("402"), "{error}");
     assert_eq!(server.received_requests().await.unwrap().iter().map(room).collect::<Vec<_>>(), [16_384 + 8_192, 16_384, 8_192, 4_096]);
 }
+
+/// Gateways answer 200 first, then put what went wrong inside the stream.
+#[tokio::test]
+async fn an_error_inside_a_reply_is_an_error_on_every_provider() {
+    let refused = "data: {\"error\":{\"message\":\"No endpoint serves this model\",\"code\":503}}\n\ndata: [DONE]\n\n";
+    for provider in [ProviderKind::OpenAiCompatible, ProviderKind::OpenAi, ProviderKind::OpenRouter, ProviderKind::DeepSeek, ProviderKind::Gemini] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(refused, "text/event-stream")).mount(&server).await;
+        let config = ModelConfig { provider: provider.clone(), ..compatible(server.uri(), vec![]) };
+        let error = collect_stream(build_provider(config, reqwest::Client::new()).complete_stream(hello()).await.unwrap()).await.expect_err("an error isn't an empty reply");
+        let details = error.failure_details();
+        assert_eq!((details.status, details.kind), (Some(503), "provider_down"), "{provider:?}: {error}");
+        assert_eq!(details.provider_message.as_deref(), Some("No endpoint serves this model"), "{provider:?}");
+        assert!(error.is_retryable());
+    }
+}
+
+#[tokio::test]
+async fn an_error_without_a_status_keeps_the_providers_words_and_an_empty_one_is_none() {
+    let answer = |body: &'static str| async move {
+        let server = MockServer::start().await;
+        Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream")).mount(&server).await;
+        collect_stream(build_provider(compatible(server.uri(), vec![]), reqwest::Client::new()).complete_stream(hello()).await.unwrap()).await
+    };
+    let error = answer("data: {\"error\":{\"message\":\"This model only makes videos\",\"code\":\"invalid_model\"}}\n\ndata: [DONE]\n\n").await.unwrap_err();
+    let details = error.failure_details();
+    assert_eq!((details.status, details.provider_message.as_deref()), (None, Some("This model only makes videos")));
+
+    let fine = answer("data: {\"error\":null,\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n").await.unwrap();
+    assert_eq!(fine.content, vec![ContentBlock::Text { text: "hi".to_string() }]);
+}
