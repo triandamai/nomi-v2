@@ -9,9 +9,9 @@ import type { AskQueue, PublishRequestRow } from '$lib/projects/asks';
 // A project's workspace on the server: the project (its files and chat), where it's live (the
 // list carries the address; the project itself doesn't), and finding a project by its chat.
 
-async function call(event: ApiEvent, path: string): Promise<Response> {
+async function call(event: ApiEvent, path: string, priority: 'high' | 'normal' = 'normal'): Promise<Response> {
 	try {
-		return await apiFetch(event, path);
+		return await apiFetch(event, path, undefined, { priority });
 	} catch (error) {
 		if (isRedirect(error)) throw error;
 		return new Response('', { status: 503 });
@@ -22,7 +22,7 @@ export type LoadedProject = { project: ProjectDetail; live: { url: string; deplo
 export type ProjectListMeta = { live: { url: string; deploys: number } | null; domain: string | null };
 
 export async function loadProjectOnly(event: ApiEvent, id: string): Promise<{ project: ProjectDetail } | { project: null; status: number }> {
-	const detail = await call(event, `/api/projects/${encodeURIComponent(id)}`);
+	const detail = await call(event, `/api/projects/${encodeURIComponent(id)}`, 'high');
 	if (!detail.ok) return { project: null, status: detail.status };
 	return { project: (await detail.json()) as ProjectDetail };
 }

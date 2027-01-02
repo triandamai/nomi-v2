@@ -662,4 +662,29 @@ describe('a project’s workspace', () => {
 		expect(loaded.secrets).toMatchObject({ available: true });
 		expect(loaded.deploy).toMatchObject({ available: true });
 	});
+
+	it('caps concurrent backend fetches at 6 and avoids duplicate /api/projects reads when opening a built project', async () => {
+		let inFlight = 0;
+		let peak = 0;
+		let projectsCalls = 0;
+		const { event } = at(async (call) => {
+			inFlight += 1;
+			peak = Math.max(peak, inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			inFlight -= 1;
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Kasir Kopi', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 2, status: 'ready' });
+			if (call.url.endsWith('/api/projects')) {
+				projectsCalls += 1;
+				return json({ projects: [{ id: 'p1', name: 'Kasir Kopi', deploy_url: 'https://kasir.nomi.app', deploys_count: 1 }], base_domain: 'nomi.app' });
+			}
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			if (call.url.endsWith('/api/projects/p1/sandbox')) return json({ runtime: 'sandbox', available: true, state: 'running', phase: 'running', preview_url: null, error: null });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+
+		await load(event as never);
+		expect(projectsCalls).toBe(1);
+		expect(peak).toBeLessThanOrEqual(6);
+	});
 });
+

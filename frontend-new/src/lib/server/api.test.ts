@@ -250,3 +250,150 @@ describe('apiFetch for a file', () => {
 		await expect(apiFetch(event(async () => Promise.reject(new TypeError('fetch failed'))), '/api/attachments/f1/content', undefined, { file: true })).rejects.toThrow('fetch failed');
 	});
 });
+
+describe('apiFetch per-request deduplication and concurrency', () => {
+	it('deduplicates concurrent GET reads for the same path within one request', async () => {
+		const api = backend({ validToken: 'a1', refreshTo: null });
+		const { cookies } = cookieJar({ access_token: 'a1' });
+		const event = { fetch: api.fetch, cookies, locals: { accessToken: 'a1' } };
+
+		const [first, second] = await Promise.all([apiFetch(event, '/api/projects'), apiFetch(event, '/api/projects')]);
+		expect(await first.json()).toEqual({ ok: true });
+		expect(await second.json()).toEqual({ ok: true });
+		expect(api.calls.filter((call) => call.url.endsWith('/api/projects'))).toHaveLength(1);
+	});
+
+	it('clears cached GETs on the same request after a mutation and does not cache non-ok answers', async () => {
+		let count = 0;
+		const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+			if ((init?.method ?? 'GET') === 'POST') return Response.json({ saved: true });
+			count += 1;
+			if (count === 1) return new Response('', { status: 503 });
+			return Response.json({ version: count });
+		}) as unknown as typeof fetch;
+		const { cookies } = cookieJar({ access_token: 'a1' });
+		const event = { fetch: fetchFn, cookies, locals: { accessToken: 'a1' } };
+
+		expect((await apiFetch(event, '/api/projects')).status).toBe(503);
+		const second = await apiFetch(event, '/api/projects');
+		expect(await second.json()).toEqual({ version: 2 });
+
+		await apiFetch(event, '/api/projects', { method: 'POST', body: '{}' });
+		const third = await apiFetch(event, '/api/projects');
+		expect(await third.json()).toEqual({ version: 3 });
+	});
+
+	it('caps concurrent outbound fetches per request at 6 and runs high-priority reads ahead of normal queued ones', async () => {
+		let inFlight = 0;
+		let peak = 0;
+		const started: string[] = [];
+		const releases: Array<() => void> = [];
+		const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			started.push(new URL(url).pathname);
+			inFlight += 1;
+			peak = Math.max(peak, inFlight);
+			await new Promise<void>((resolve) => releases.push(resolve));
+			inFlight -= 1;
+			return Response.json({ ok: true });
+		}) as unknown as typeof fetch;
+		const { cookies } = cookieJar({ access_token: 'a1' });
+		const event = { fetch: fetchFn, cookies, locals: { accessToken: 'a1' } };
+
+		const batch = [
+			apiFetch(event, '/api/r1'),
+			apiFetch(event, '/api/r2'),
+			apiFetch(event, '/api/r3'),
+			apiFetch(event, '/api/r4'),
+			apiFetch(event, '/api/r5'),
+			apiFetch(event, '/api/r6'),
+			apiFetch(event, '/api/normal-queued'),
+			apiFetch(event, '/api/high-queued', undefined, { priority: 'high' }),
+		];
+
+		const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+		await flush();
+		expect(peak).toBe(6);
+		expect(started).toHaveLength(6);
+
+		releases.shift()?.();
+		await flush();
+		expect(started[6]).toBe('/api/high-queued');
+
+		while (releases.length > 0) {
+			releases.shift()?.();
+			await flush();
+		}
+		await Promise.all(batch);
+		expect(peak).toBe(6);
+		expect(started).toContain('/api/normal-queued');
+	});
+
+	it('starts the SSR read timeout only after a queued request acquires a connection slot', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+			const stop = new AbortController();
+			setTimeout(() => stop.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), ms);
+			return stop.signal;
+		});
+		try {
+			const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+				const path = new URL(String(input)).pathname;
+				const delay = path === '/api/queued' ? 5_000 : 5_000;
+				return await new Promise<Response>((resolve, reject) => {
+					const onAbort = () => reject(init?.signal?.reason);
+					if (init?.signal?.aborted) return onAbort();
+					init?.signal?.addEventListener('abort', onAbort, { once: true });
+					setTimeout(() => {
+						init?.signal?.removeEventListener('abort', onAbort);
+						resolve(Response.json({ path }));
+					}, delay);
+				});
+			}) as unknown as typeof fetch;
+			const { cookies } = cookieJar({ access_token: 'a1' });
+			const event = { fetch: fetchFn, cookies, locals: { accessToken: 'a1' } };
+
+			const calls = [
+				apiFetch(event, '/api/s1'),
+				apiFetch(event, '/api/s2'),
+				apiFetch(event, '/api/s3'),
+				apiFetch(event, '/api/s4'),
+				apiFetch(event, '/api/s5'),
+				apiFetch(event, '/api/s6'),
+				apiFetch(event, '/api/queued'),
+			];
+
+			await vi.advanceTimersByTimeAsync(10_500);
+			const responses = await Promise.all(calls);
+			expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200, 200]);
+		} finally {
+			vi.restoreAllMocks();
+			vi.useRealTimers();
+		}
+	});
+
+	it('logs the failing path and reason when an SSR read returns 5xx or times out', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const { cookies } = cookieJar({ access_token: 'a1' });
+			const fail503 = { fetch: (async () => new Response('', { status: 503 })) as unknown as typeof fetch, cookies, locals: { accessToken: 'a1' } };
+			await apiFetch(fail503, '/api/sessions/s1/messages?limit=50');
+			expect(log).toHaveBeenCalledWith(expect.stringContaining('/api/sessions/s1/messages'));
+			expect(log).toHaveBeenCalledWith(expect.stringContaining('503'));
+			expect(log.mock.calls[0]?.[0]).not.toContain('limit=50');
+
+			log.mockClear();
+			const failTimeout = {
+				fetch: (async () => Promise.reject(new DOMException('timed out', 'TimeoutError'))) as unknown as typeof fetch,
+				cookies,
+				locals: { accessToken: 'a1' },
+			};
+			await expect(apiFetch(failTimeout, '/api/projects/p1')).rejects.toMatchObject({ name: 'TimeoutError' });
+			expect(log).toHaveBeenCalledWith(expect.stringContaining('/api/projects/p1'));
+			expect(log).toHaveBeenCalledWith(expect.stringContaining('TimeoutError'));
+		} finally {
+			log.mockRestore();
+		}
+	});
+});
+
