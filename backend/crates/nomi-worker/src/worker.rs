@@ -21,30 +21,14 @@ const POLL_FALLBACK_INTERVAL: Duration = Duration::from_secs(5);
 /// separate always-required process for local/single-instance use.
 
 pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3Config>, settings_key: [u8; 32], http_client: reqwest::Client, database_url: String, project_storage: nomi_storage::ProjectStore) {
-    let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
-        Ok(listener) => listener,
+    let wake = match crate::pg_wake::PgWake::connect(&database_url, &[NOTIFY_CHANNEL, APPROVAL_NOTIFY_CHANNEL], "worker").await {
+        Ok(wake) => wake,
         Err(e) => {
             tracing::error!(error = %e, "worker: failed to connect LISTEN client; worker loop not started");
             return;
         }
     };
-    if let Err(e) = listener.listen(NOTIFY_CHANNEL).await {
-        tracing::error!(error = %e, "worker: failed to LISTEN on turn_jobs_channel; worker loop not started");
-        return;
-    }
     tracing::info!("worker: listening for new turn jobs");
-
-    let mut approval_listener = match sqlx::postgres::PgListener::connect(&database_url).await {
-        Ok(listener) => listener,
-        Err(e) => {
-            tracing::error!(error = %e, "worker: failed to connect approval-resume LISTEN client; worker loop not started");
-            return;
-        }
-    };
-    if let Err(e) = approval_listener.listen(APPROVAL_NOTIFY_CHANNEL).await {
-        tracing::error!(error = %e, "worker: failed to LISTEN on approval_resumes_channel; worker loop not started");
-        return;
-    }
 
     let catalog = nomi_server::build_tool_catalog(project_storage.clone());
     let turn_registry = nomi_server::build_agent_registry_with_runtime(&pool, project_storage, catalog.clone(), settings_key, http_client.clone());
@@ -65,9 +49,9 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
         // missed — either way, fall through to draining every currently-pending job on both
         // queues before waiting again.
         tokio::select! {
-            _ = tokio::time::timeout(POLL_FALLBACK_INTERVAL, listener.recv()) => {}
-            _ = tokio::time::timeout(POLL_FALLBACK_INTERVAL, approval_listener.recv()) => {}
+            _ = wake.notified() => {}
             _ = finished.notified() => {}
+            _ = tokio::time::sleep(POLL_FALLBACK_INTERVAL) => {}
         }
 
         match queue::reclaim_lost(&pool, Jobs::Turns).await {
