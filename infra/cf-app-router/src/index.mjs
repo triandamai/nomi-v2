@@ -2,6 +2,7 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const SHARE_RE = /^dev-[0-9a-f]{32}(-staging)?$/;
 const ROUTER_HEADER = 'x-nomi-router';
+const OPENED_HEADER = 'x-nomi-opened-host';
 
 export function normalizeHost(rawHost) {
 	const withoutPort = String(rawHost ?? '')
@@ -103,6 +104,7 @@ async function openSharedLink(request, env, { hostname, staging, url }) {
 		return statusPage(404, 'Preview not found', 'Ask the person who sent this link for a new one.');
 	}
 	const headers = new Headers(request.headers);
+	headers.set(OPENED_HEADER, hostname);
 	headers.set('x-forwarded-host', hostname);
 	headers.set('x-forwarded-proto', 'https');
 	headers.set('x-forwarded-for', request.headers.get('cf-connecting-ip') ?? '');
