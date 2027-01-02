@@ -47,6 +47,8 @@ pub struct Layout {
     pub cut_names: Vec<String>,
     pub without_words: Vec<String>,
     pub weak_text: Vec<String>,
+    pub too_close: Vec<String>,
+    pub beside_button: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -123,6 +125,13 @@ const LISTEN_JS: &str = r#"(() => {
         add(file ? `${event.message} (${file}:${event.lineno})` : event.message);
     });
     window.addEventListener('unhandledrejection', (event) => add(event.reason && event.reason.message ? event.reason.message : event.reason));
+    const { error: say } = console;
+    console.error = (...said) => {
+        for (const crash of said.filter((part) => part instanceof Error)) {
+            add(crash.message.split('\n').map((line) => line.trim()).filter((line) => line && !/^https?:\S+$/.test(line)).join(': '));
+        }
+        say.apply(console, said);
+    };
     const did = { holding: false, count: 0, dialogs: '[role=dialog], [role=alertdialog], dialog[open]' };
     Object.defineProperty(window, '__did', { value: did });
     const answers = (answer) => () => { did.count++; return answer; };
@@ -477,6 +486,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_button_pressed_against_its_neighbour_is_seen() {
+        let tag = "<span class='tanda' style='display:inline-flex;height:28px;align-items:center;padding:0 8px;background:#e5e5e5;border-radius:8px'>Perlu disiapkan</span>";
+        let button = "<button style='height:44px;background:#242;color:#fff;border:0;border-radius:12px'>Tandai siap</button>";
+        let under = |gap: u32| format!("{KASIR}<div style='display:flex;flex-direction:column;align-items:flex-start;gap:{gap}px'>{tag}{button}</div>");
+        let photo = "<img alt='Es loli' style='display:block;width:50%;height:120px' src='data:image/gif;base64,R0lGODlhAQABAAAAACw='>";
+        let card = |margin: &str, width: &str| format!("{KASIR}<div class='box' style='width:300px;overflow:hidden'>{photo}<button style='display:block;margin:{margin};width:{width};background:#eee;border:0'>Tandai habis</button></div>");
+        let stepper = "<div style='display:inline-flex;gap:2px;background:#ddd;padding:2px;border-radius:12px'><button style='background:#fff;border:0'>-</button><button style='background:#fff;border:0'>+</button></div>";
+        let server = app(&[
+            ("/rapat", 200, &under(4)),
+            ("/lega", 200, &under(8)),
+            ("/foto", 200, &card("0 12px 12px", "276px")),
+            ("/foto-lega", 200, &card("12px", "276px")),
+            ("/jumlah", 200, &format!("{KASIR}{stepper}")),
+            ("/lencana", 200, &format!("{KASIR}<button style='position:relative;width:200px;height:100px;background:#eee;border:0'>{tag}</button>")),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/rapat", "/lega", "/foto", "/foto-lega", "/jumlah", "/lencana"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.too_close.len()).collect::<Vec<_>>(), [1, 0, 1, 0, 0, 0], "{looks:#?}");
+        let found = &looks[0].layout.too_close[0];
+        assert!(found.contains("Tandai siap") && found.contains("Perlu disiapkan") && found.contains("4px"), "{found}");
+    }
+
+    #[tokio::test]
+    async fn a_status_right_beside_a_button_is_seen() {
+        let tag = "<span class='tanda' style='display:inline-flex;height:28px;align-items:center;padding:0 8px;background:#e5e5e5;border-radius:8px'>Siap diantar</span>";
+        let button = "<button style='height:44px;background:#242;color:#fff;border:0'>Tandai diantar</button>";
+        let row = |inside: &str| format!("<div style='display:flex;justify-content:space-between;align-items:center;gap:12px'>{inside}</div>");
+        let server = app(&[
+            ("/samping", 200, &format!("{KASIR}<h2>Rani Puspita</h2><div style='display:flex;align-items:center;gap:12px'>{tag}{button}</div>")),
+            ("/atas", 200, &format!("{KASIR}{}<p>Jl. Cipaku Indah No. 18</p>{button}", row(&format!("<h2>Rani Puspita</h2>{tag}")))),
+            ("/kolom", 200, &format!("{KASIR}{}", row(&format!("{tag}{button}")))),
+        ])
+        .await;
+        let Some(looks) = visit(&server, &["/samping", "/atas", "/kolom"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| (look.layout.beside_button.len(), look.layout.too_close.len())).collect::<Vec<_>>(), [(1, 0), (0, 0), (0, 0)], "{looks:#?}");
+        let found = &looks[0].layout.beside_button[0];
+        assert!(found.contains("Siap diantar") && found.contains("Tandai diantar"), "{found}");
+    }
+
+    #[tokio::test]
     async fn texts_that_lie_on_each_other_are_seen() {
         let row = |style: &str| format!("<div style='display:flex;width:300px;{style}'><div style='flex:1;min-width:0'><span style='white-space:nowrap'>Kopi robusta panas dengan gula aren asli</span></div><b>Rp 8.000</b></div>");
         let server = app(&[
@@ -570,6 +619,17 @@ mod tests {
         let Some(looks) = visit(&server, &["/gepeng", "/dua-baris", "/alamat"], 0).await else { return };
         assert_eq!(looks.iter().map(|look| look.layout.broken_words.len()).collect::<Vec<_>>(), [1, 0, 0], "{looks:#?}");
         assert!(looks[0].layout.broken_words[0].contains("Warung Kopi"), "{:?}", looks[0].layout.broken_words);
+    }
+
+    #[tokio::test]
+    async fn a_crash_the_app_caught_itself_is_heard_too() {
+        let crashes = "<script>try { throw new Error('effect_update_depth_exceeded\\nAn effect reads and writes the same state\\nhttps://svelte.dev/e/effect') } catch (why) { console.error(why); document.write('<h1>Something went wrong</h1>') }</script>";
+        let only_talks = "<h1>Kasir</h1><script>console.error('Belum ada pesanan')</script>";
+        let server = app(&[("/", 200, crashes), ("/kasir", 200, only_talks)]).await;
+        let Some(looks) = visit(&server, &["/", "/kasir"], 0).await else { return };
+        assert_eq!(looks[0].heading, "Something went wrong");
+        assert_eq!(looks[0].errors, ["effect_update_depth_exceeded: An effect reads and writes the same state"]);
+        assert!(looks[1].errors.is_empty(), "{:?}", looks[1].errors);
     }
 
     #[tokio::test]

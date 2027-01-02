@@ -9,6 +9,11 @@
     const SHORTEST_NAME = 5;
     const LONGEST_LABEL = 24;
     const LONGEST_NAME = 40;
+    const ROOM_BESIDE_A_BUTTON = 8;
+    const TALLEST_TAG = 40;
+    const TALLEST_BUTTON = 64;
+    const SMALLEST_PICTURE = 60;
+    const READS_AS_TWO_BUTTONS = 24;
     const WIDEST_PHONE = 640;
     const READABLE = 4.5;
     const READABLE_WHEN_LARGE = 3;
@@ -141,6 +146,25 @@
         }
     }
 
+    const apart = (a, b) => ({ across: Math.max(a.left, b.left) - Math.min(a.right, b.right), down: Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom) });
+    const seen_part = (el) => cut(place(el), window_on(el));
+    const pressed = [...document.querySelectorAll('button, a[href]')].filter((el) => shown(el) && drawn(el).left && drawn(el).right && place(el).height <= TALLEST_BUTTON);
+    const tags = [...document.body.querySelectorAll('*')].filter((el) => {
+        if (!shown(el) || el.matches(`button, a, ${FIELDS}`) || !drawn(el).left || !drawn(el).right || place(el).height > TALLEST_TAG) return false;
+        return LETTERS_OR_NUMBERS.test(el.innerText || '') && !el.querySelector(`button, a[href], ${FIELDS}`);
+    });
+    const pictures = [...document.querySelectorAll('img, video')].filter((el) => shown(el) && place(el).width >= SMALLEST_PICTURE && place(el).height >= SMALLEST_PICTURE);
+    const beside = pressed.flatMap((button) => [...tags, ...pictures].filter((el) => !button.contains(el) && !el.contains(button) && layer(el) === layer(button)).map((el) => ({ button, el, gap: apart(seen_part(button), seen_part(el)) })));
+    const joined = (a, b) => Math.abs(a.left - b.left) <= 1 && Math.abs(a.right - b.right) <= 1;
+    const what = (el) => (el.matches('img, video') ? `the picture "${short(el.getAttribute('alt') || '')}"` : named(el));
+    const on_one_row = ({ button, el, gap }) => tags.includes(el) && gap.across > -1 && -gap.down > Math.min(place(el).height, place(button).height) / 2;
+    const too_close = new Set(beside.filter((pair) => !on_one_row(pair)).filter(({ button, el, gap }) => {
+        const between = Math.max(gap.across, gap.down);
+        const next_to = Math.min(gap.across, gap.down) < 0 && between > -1 && between < ROOM_BESIDE_A_BUTTON - 0.5;
+        return next_to && !(between < 1 && joined(seen_part(button), seen_part(el)));
+    }).map(({ button, el, gap }) => `${named(button)} is ${Math.max(0, Math.round(Math.max(gap.across, gap.down)))}px from ${what(el)}`));
+    const beside_button = new Set(beside.filter((pair) => on_one_row(pair) && pair.gap.across < READS_AS_TWO_BUTTONS).map(({ button, el }) => `${named(el)} beside ${named(button)}`));
+
     const squeezed = [...document.body.querySelectorAll('*')].filter((el) => {
         if (!/auto|scroll/.test(css(el).overflowY) || el.matches(FIELDS) || !shown(el)) return false;
         return el.clientHeight >= 8 && el.clientHeight < TWO_ROWS && el.scrollHeight > el.clientHeight * 1.5;
@@ -250,6 +274,8 @@
         cut_names: [...cut_names].slice(0, MOST_NAMED),
         without_words: without_words.slice(0, MOST_NAMED).map(named),
         weak_text: [...weak_text.values()].slice(0, MOST_NAMED),
+        too_close: [...too_close].slice(0, MOST_NAMED),
+        beside_button: [...beside_button].slice(0, MOST_NAMED),
         squeezed: squeezed.slice(0, MOST_NAMED).map((el) => `${named(el)}, ${el.clientHeight}px high`),
     };
 })()
