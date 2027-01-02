@@ -571,6 +571,31 @@ describe('a project’s workspace', () => {
 		await (loaded as { extras?: Promise<unknown> }).extras;
 	});
 
+	it('how publishing stands doesn’t wait for a new project’s other details', async () => {
+		let release!: () => void;
+		const slow = new Promise<void>((resolve) => (release = resolve));
+		const overview = { available: true, role: 'admin', publishes: [] };
+		const asked: string[] = [];
+		const { event } = at(async (call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'New project', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 0, status: 'building' });
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			if (call.url.endsWith('/api/projects/p1/deploy')) {
+				asked.push(call.url);
+				return json(overview);
+			}
+			if (call.url.endsWith('/api/llm/model-options')) {
+				await slow;
+				return json({ groups: [], current: null });
+			}
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		const loaded = (await load(event as never)) as { deployReady?: Promise<unknown>; extras?: Promise<{ deploy: unknown }> };
+		expect(await loaded.deployReady).toMatchObject(overview);
+		release();
+		expect((await loaded.extras)?.deploy).toMatchObject(overview);
+		expect(asked).toHaveLength(1);
+	});
+
 	it('people, address and secrets are there after the page shows', async () => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'New project', kind: 'web', session_id: 's1', files: [], stack: 'sveltekit', version: 0, status: 'building' });

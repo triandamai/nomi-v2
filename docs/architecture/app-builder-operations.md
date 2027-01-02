@@ -27,7 +27,7 @@ staging before pointing production at Cloud Run.
 
    Cloud Run's own service agent needs Artifact Registry Reader too if the repository is in another
    project.
-4. **Router.** Deploy `infra/cf-app-router` before the switch: older versions don't know Cloud Run
+4. **Router.** Production releases deploy `infra/cf-app-router`. Have it live before the switch: older versions don't know Cloud Run
    addresses. See its [README](../../infra/cf-app-router/README.md).
 5. **Admin → Configuration.**
    - Build Runner: registry host, key and repository.
@@ -36,6 +36,9 @@ staging before pointing production at Cloud Run.
    - App hosting → Google Cloud Run: key, region, and the repository as
      `<region>-docker.pkg.dev/<project>/<repository>`. **Test connection**, then make it the active
      provider.
+
+**Test connection** tries every part a publish needs (Cloud Run, builds, registry, databases, Relay,
+addresses) and says what's missing for each. Run it after every change here, before anyone publishes.
 
 Projects already published elsewhere move on their next publish. Their data doesn't: an app whose
 database or Relay backend is already on Shipyard keeps it there.
@@ -69,12 +72,17 @@ it briefly.
 
 1. Put databases at Google first.
 2. Release Relay 0.1.6 or newer and see both images in the registry (`relay-service.yml` pushes them
-   from `main` and from production tags). Then set Admin → Configuration → Relay → Image version.
+   from `main` and from production tags). Admin → Configuration → Relay → Image version is 0.1.6 when
+   it's empty; an older version saved there has to be changed.
    Setting a version that isn't pushed yet stops every new backend with "not found".
 3. The same page → **Backend for published apps** → **Set up**. It takes a few minutes and says which
    step it's on. Setting it up again updates it and keeps its keys.
 
-A project joins at its next publish if it has no live backend yet. Secrets Nomi keeps at Google come
+Until this is done, an app with a backend doesn't publish while Cloud Run is the active provider; its
+publish says what's missing. Nothing falls back to Shipyard.
+
+A project joins at its next publish if it has no live backend yet, or only one at Shipyard that failed
+before any version went online. Secrets Nomi keeps at Google come
 along; the publish names any that have to be set again.
 
 ## Build at Google

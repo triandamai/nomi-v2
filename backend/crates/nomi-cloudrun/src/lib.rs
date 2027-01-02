@@ -682,6 +682,18 @@ impl<'a> CloudRunClient<'a> {
         }
     }
 
+    pub async fn has_identity(&self, account_id: &str) -> Result<bool, CloudRunError> {
+        let email = self.config.identity_email(account_id);
+        Ok(missing(self.send(self.http.get(format!("{}/{email}", self.identities())))).await?.is_some())
+    }
+
+    /// Whether the key may look at builds in `region`, or in Cloud Run's region.
+    pub async fn verify_builds(&self, region: Option<&str>) -> Result<(), CloudRunError> {
+        let region = region.unwrap_or(&self.config.region);
+        let builds = format!("{}/v1/projects/{}/locations/{region}/builds", self.config.build_api, self.config.project);
+        self.send(self.http.get(builds).query(&[("pageSize", "1")])).await.map(|_| ())
+    }
+
     pub async fn delete_identity(&self, account_id: &str) -> Result<(), CloudRunError> {
         let email = self.config.identity_email(account_id);
         missing(self.send(self.http.delete(format!("{}/{email}", self.identities())))).await.map(|_| ())

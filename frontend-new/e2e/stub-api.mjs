@@ -1390,6 +1390,17 @@ const server = createServer((req, res) => {
 			if (empty) return sendJson(res, 200, { ...set, state: 'not_provisioned', url: null, version: null, step: null, projects: 0 });
 			return sendJson(res, 200, { ...set, state: 'ready', url: 'https://nomi-relay-4f2kq7x9ya-et.a.run.app', version: '0.1.6', step: null, projects: 14 });
 		}
+		if (at === '/hosting/test') {
+			const checks = [
+				{ part: 'run', ok: true, message: "Connected to Cloud Run in 'nomi-prod', asia-southeast2." },
+				{ part: 'build', ok: empty ? false : true, message: empty ? 'Shipyard builds first. Choose Google Cloud Build as the primary runner in App build runner.' : 'Google Cloud Build builds every app.' },
+				{ part: 'registry', ok: true, message: 'The image registry is set. Whether Google can copy from it shows at the first publish.' },
+				{ part: 'database', ok: true, message: 'The database server answers and can make databases.' },
+				{ part: 'relay', ok: !empty, message: empty ? "It isn't set up. Open Relay and press Set up under Backend for published apps." : 'Relay 0.1.6 is ready.' },
+				{ part: 'address', ok: true, message: "The router answers at *.nomiapp.web.id and knows Nomi's routes." },
+			];
+			return sendJson(res, 200, { success: !empty, message: empty ? "2 parts aren't ready yet." : 'Everything a publish to Google needs is ready.', checks });
+		}
 		if (at === '/relay/dev') return sendJson(res, 200, { shipyard_configured: true, images_configured: true, can_provision: true, state: 'ready', url: 'https://nomi-dev-relay.shipyard.test', version: '0.1.5', shipyard_org: 'nomi-platform', shipyard_app: 'nomi-dev-relay', step: null, error: null, updated_at: null });
 		if (at === '/build_runner/shipyard') return sendJson(res, 200, { configured: true, shipyard_available: true, url: 'https://nomi-build-runner.shipyard.test' });
 		const one = (name, kind = 'text', value = null, choices = undefined) => ({ name, env: name.toUpperCase(), kind, value: kind === 'secret' ? null : value, set: value !== null, source: value === null ? 'none' : 'saved', choices });

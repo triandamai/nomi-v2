@@ -416,6 +416,27 @@ async fn a_link_is_a_dev_address_next_to_the_published_apps(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn looking_at_an_older_link_gives_the_router_its_key_once(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    shop.share().await;
+    let cloudflare = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "success": true }))).mount(&cloudflare).await;
+    let values: BTreeMap<String, String> = [("cf_account_id", "acc".to_string()), ("cf_api_token", "t".into()), ("cf_kv_namespace_id", "kv".into()), ("cf_api_base", cloudflare.uri())]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect();
+    nomi_settings::config::save(&pool, &nomi_test_support::TEST_SETTINGS_KEY, &nomi_settings::config::HOSTING, &values, shop.owner.id).await.unwrap();
+    nomi_settings::config::forget();
+    for _ in 0..2 {
+        let (_, listed) = shop.app.get(&shop.shares(), &shop.owner).await;
+        assert_eq!(listed["shares"].as_array().unwrap().len(), 1);
+    }
+    let told = cloudflare.received_requests().await.unwrap();
+    assert_eq!(told.iter().filter(|one| one.url.path().ends_with("/values/previews")).count(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
     let _turn = GLOBALS.lock().await;
     let shop = Shop::open(pool.clone()).await;

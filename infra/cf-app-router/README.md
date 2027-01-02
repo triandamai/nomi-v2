@@ -30,7 +30,9 @@ Cloudflare Workers for Platforms dispatch router for user-published Nomi apps (`
    - Add Worker Routes pointing to `nomi-app-router`:
      - `*.nomiapp.web.id/*`
      - `*/*` (or enable Cloudflare for SaaS Fallback Origin `fallback.nomiapp.web.id` so verified custom hostnames route into `nomi-app-router`)
-4. **Deploy the router:**
+4. **Deploy the router.** Every production release does this (`.github/workflows/deploy-router.yml`) and
+   checks that it answers. Its token needs Workers Scripts, Workers Routes on the zone and Workers KV.
+   Production and staging share it. By hand:
    ```bash
    cd infra/cf-app-router
    npm test

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
-	import type { SandboxTestResult, SharedDevRelayStatus, ShipyardBuilderStatus } from '$lib/admin/api';
+	import type { HostingCheck, SandboxTestResult, SharedDevRelayStatus, ShipyardBuilderStatus } from '$lib/admin/api';
 	import { groupConfigSections, groupLabel, sectionHref, sectionLabel, sectionSlug } from '$lib/admin/configuration';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
@@ -45,8 +45,8 @@
 	const testFeedback = (section: string) => {
 		if (!mine('test', section)) return null;
 		if (form?.ok) {
-			const result = form.data as { success: boolean; message: string };
-			return { ok: true as const, success: result.success, message: result.message };
+			const result = form.data as { success: boolean; message: string; checks?: HostingCheck[] };
+			return { ok: true as const, success: result.success, message: result.message, checks: result.checks };
 		}
 		return { ok: false as const, detail: form && !form.ok ? form.problem?.message || undefined : undefined };
 	};

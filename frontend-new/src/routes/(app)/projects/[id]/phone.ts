@@ -4,6 +4,7 @@ import type { TreeEntry } from '$lib/projects/code';
 
 export type PhonePill =
 	| { kind: 'none' }
+	| { kind: 'loading' }
 	| { kind: 'idle' }
 	| { kind: 'ready'; count: number; onpublish: () => void }
 	| { kind: 'publishing'; elapsed: string }
