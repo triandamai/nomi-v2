@@ -29,6 +29,9 @@ use crate::sandbox_store::{self as store, Desired, State as SandboxState};
 
 const TOKEN_LENGTH: usize = 32;
 const ROUTER: &str = "x-nomi-router";
+/// The address the visitor opened, as the router saw it. A proxy in front of Nomi may put its own name
+/// in `x-forwarded-host`.
+const OPENED: &str = "x-nomi-opened";
 const REPORT_PATH: &str = "/_nomi/report";
 const NOMI_SITE: &str = "https://nomi.build";
 const TRY_AGAIN_SECONDS: &str = "3";
@@ -154,11 +157,12 @@ fn apart_from(domain: &str, nomi: Option<&str>) -> bool {
 /// Puts the address the visitor opened in `Host` when Nomi's router brought the request.
 fn as_opened(request: &mut Request, key: &[u8; 32]) {
     let headers = request.headers_mut();
+    let opened = headers.remove(OPENED);
     let Some(shown) = headers.remove(ROUTER) else { return };
     if Sha256::digest(shown.as_bytes()) != Sha256::digest(router_key(key)) {
-        return;
+        return tracing::warn!("a shared link came in with a key that isn't this Nomi's; press Test connection in Admin → App hosting to give the router the right one");
     }
-    if let Some(opened) = headers.get("x-forwarded-host").cloned() {
+    if let Some(opened) = opened.or_else(|| headers.get("x-forwarded-host").cloned()) {
         headers.insert(header::HOST, opened);
     }
 }
