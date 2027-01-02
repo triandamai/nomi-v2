@@ -2388,6 +2388,10 @@
             ],
             "type": "string"
           },
+          "cut_out": {
+            "description": "True for one object, product or dish that stands free on the page, without its background: on a field of colour, in front of a light, or between large words. It comes back whole, fills its shape and stands on the lower edge of it",
+            "type": "boolean"
+          },
           "format": {
             "description": "Output container: jpeg (default, photos) or png (crisp illustrations or flat graphic fills)",
             "enum": [
