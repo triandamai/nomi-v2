@@ -39,9 +39,9 @@ export const isStyle = (value: unknown): value is RegenerateStyle => STYLES.incl
 export const isThinkingLevel = (value: unknown): value is ThinkingLevel => THINKING_LEVELS.includes(value as string);
 
 /** A backend that can't be reached answers like one that's down. */
-async function call(event: ApiEvent, path: string, init?: RequestInit): Promise<Response> {
+async function call(event: ApiEvent, path: string, init?: RequestInit, priority: 'high' | 'normal' = 'normal'): Promise<Response> {
 	try {
-		return await apiFetch(event, path, init);
+		return await apiFetch(event, path, init, { priority });
 	} catch (error) {
 		if (isRedirect(error)) throw error;
 		return new Response('', { status: 503 });
@@ -73,7 +73,7 @@ export async function render(message: MessageItem): Promise<RenderedMessage> {
 export async function messagePage(event: ApiEvent, sessionId: string, before: string | null = null) {
 	const query = new URLSearchParams({ limit: String(MESSAGE_PAGE_SIZE) });
 	if (before) query.set('before', before);
-	const response = await call(event, `/api/sessions/${sessionId}/messages?${query}`);
+	const response = await call(event, `/api/sessions/${sessionId}/messages?${query}`, undefined, 'high');
 	if (!response.ok) return { status: response.status, messages: null, hasOlder: false } as const;
 	const page = (await response.json()) as { messages: MessageItem[]; has_more?: boolean };
 	return { status: response.status, messages: await Promise.all(page.messages.map(render)), hasOlder: Boolean(page.has_more) };
