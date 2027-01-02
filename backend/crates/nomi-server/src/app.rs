@@ -1088,6 +1088,7 @@ pub fn build_router(state: AppState) -> Router {
             axum::routing::put(crate::routes::admin_databases::register)
                 .delete(crate::routes::admin_databases::forget),
         )
+        .route("/api/admin/logs/sandboxes/projects", get(crate::routes::admin_logs::sandbox_projects))
         .route("/api/admin/logs/sandboxes", get(crate::routes::admin_logs::sandboxes))
         .route("/api/admin/logs/turns", get(crate::routes::admin_logs::turns))
         .route("/api/admin/logs/builds", get(crate::routes::admin_logs::builds))

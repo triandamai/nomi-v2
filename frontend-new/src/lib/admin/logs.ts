@@ -68,6 +68,9 @@ function statusOf(status: string): LogRow['state'] {
 	return known ? { kind: known[0], label: known[1]() } : { kind: 'neutral', label: status };
 }
 
+/** What a sandbox last changed to, for the list of projects. */
+export const sandboxState = (state: string): LogRow['state'] => ({ kind: state === 'error' ? 'no-go' : state === 'running' ? 'go' : 'neutral', label: stateLabel(state) });
+
 export function sandboxRow(entry: SandboxEntry, language: string): LogRow {
 	const attempt = entry.error !== null && entry.state === entry.from_state && entry.attempts > 0;
 	const label = attempt ? m.admin_logs_attempt({ count: full(entry.attempts, language) }) : stateLabel(entry.state);

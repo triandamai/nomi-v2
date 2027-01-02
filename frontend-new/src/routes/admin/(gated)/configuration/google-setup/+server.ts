@@ -13,11 +13,8 @@ export const GET: RequestHandler = async (event) => {
 };
 
 export const POST: RequestHandler = async (event) => {
-	const asked = (await event.request.json().catch(() => ({}))) as { database?: unknown; registry_key?: unknown };
-	const body = {
-		database: asked.database === 'standard' ? 'standard' : 'small',
-		...(typeof asked.registry_key === 'string' && asked.registry_key.trim() && { registry_key: asked.registry_key.trim() }),
-	};
+	const asked = (await event.request.json().catch(() => ({}))) as { registry_key?: unknown };
+	const body = typeof asked.registry_key === 'string' && asked.registry_key.trim() ? { registry_key: asked.registry_key.trim() } : {};
 	const started = await send<GoogleSetupStatus>(event, `${PATH}/setup`, 'POST', body);
 	return started.ok ? json(started.data) : refused(started.problem);
 };

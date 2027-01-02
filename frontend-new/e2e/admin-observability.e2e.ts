@@ -36,3 +36,23 @@ test('a log that can’t be read says so and offers to try again', async ({ page
 	await expect(page.getByText('The log couldn’t be loaded')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Try again' })).toBeVisible();
 });
+
+test('the sandbox log lists projects, and opening one shows its own log', async ({ page, context }) => {
+	await context.addCookies([{ name: 'access_token', value: 'e2e-admin-token', url: ORIGIN }]);
+	await page.goto('/admin/observability/sandboxes', { waitUntil: 'networkidle' });
+	const projects = page.getByRole('list', { name: 'Sandbox log' });
+	await expect(projects.getByRole('listitem')).toHaveCount(2);
+	await expect(page.getByText('mkdir: Permission denied')).toHaveCount(0);
+	await projects.getByRole('link', { name: /Kasir Kopi/ }).click();
+
+	await expect(page).toHaveURL(/\/admin\/observability\/sandboxes\/c1a1c2d4/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Kasir Kopi' })).toBeVisible();
+	const log = page.getByRole('list', { name: 'Kasir Kopi' });
+	await expect(log.getByRole('listitem')).toHaveCount(3);
+	await log.locator('summary').nth(1).click();
+	await expect(log.getByText('mkdir: Permission denied').first()).toBeVisible();
+	await page.getByRole('link', { name: 'Problems only' }).click();
+	await expect(log.getByRole('listitem')).toHaveCount(2);
+	await page.getByRole('banner').or(page.locator('header')).getByRole('link', { name: 'Sandbox log' }).first().click();
+	await expect(projects).toBeVisible();
+});
