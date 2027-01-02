@@ -50,6 +50,7 @@ export class ProjectLive {
 	#again = false;
 	#deployListeners = new Set<(event: string) => void>();
 	#sandboxListeners = new Set<(phase: string) => void>();
+	#stepListeners = new Set<(publish: string, step: string) => void>();
 	#previewListeners = new Set<(event: PreviewReadyEvent) => void>();
 	#pictureListeners = new Set<(id: string) => void>();
 	#followSyncListeners = new Set<() => void>();
@@ -108,6 +109,11 @@ export class ProjectLive {
 	onDeployChange(listener: (event: string) => void): () => void {
 		this.#deployListeners.add(listener);
 		return () => this.#deployListeners.delete(listener);
+	}
+
+	onPublishStep(listener: (publish: string, step: string) => void): () => void {
+		this.#stepListeners.add(listener);
+		return () => this.#stepListeners.delete(listener);
 	}
 
 	onSandboxChange(listener: (phase: string) => void): () => void {
@@ -175,6 +181,8 @@ export class ProjectLive {
 			view?: string;
 			event?: string;
 			phase?: string;
+			publish?: string;
+			step?: string;
 			focus?: FocusState;
 		};
 		try {
@@ -187,6 +195,9 @@ export class ProjectLive {
 		if (event.kind === 'PresenceChanged' && event.user_id !== this.me) void this.refresh();
 		if (event.kind === 'DeployChanged') for (const listener of this.#deployListeners) listener(typeof event.event === 'string' ? event.event : '');
 		if (event.kind === 'PictureChanged') for (const listener of this.#pictureListeners) listener(typeof event.id === 'string' ? event.id : '');
+		if (event.kind === 'PublishStep' && typeof event.publish === 'string' && typeof event.step === 'string') {
+			for (const listener of this.#stepListeners) listener(event.publish, event.step);
+		}
 		if (event.kind === 'SandboxChanged') {
 			const phase = typeof event.phase === 'string' ? event.phase : '';
 			for (const listener of this.#sandboxListeners) listener(phase);

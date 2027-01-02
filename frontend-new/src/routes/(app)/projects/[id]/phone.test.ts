@@ -66,6 +66,11 @@ describe('the publish going on, in the list of deployments', () => {
 		expect(runningPublish(overview([running]), 3, '0:20')).toEqual({ id: 'p2', version: 2, elapsed: '0:20' });
 	});
 
+	it('says which step it is at when its host tells', () => {
+		const running = row({ id: 'p2', version: 2, status: 'running', finished_at: null, step: 'build' });
+		expect(runningPublish(overview([running]), 3, '0:20')).toEqual({ id: 'p2', version: 2, elapsed: '0:20', step: 'build' });
+	});
+
 	it('is nothing when none is going on, its backend couldn’t be made, or the overview hasn’t come', () => {
 		expect(runningPublish(overview([row({})]), 2, '')).toBeNull();
 		expect(runningPublish(overview([], { backend_setup: { state: 'failed' } }), 1, '')).toBeNull();
@@ -78,6 +83,11 @@ describe('a failed publish', () => {
 		const failed = row({ id: 'p2', version: 2, status: 'failed', error: 'build failed', created_at: '2026-11-18T08:45:00Z', finished_at: '2026-11-18T08:45:41Z', failure: { step: 'build', message: "Cannot find module './PickupSlots.svelte'", tail: ['vite v5', 'error'] } });
 		const live = row({ id: 'p1', version: 1, is_live: true });
 		expect(failedPublish(overview([failed, live]))).toEqual({ number: 2, step: 'build', message: "Cannot find module './PickupSlots.svelte'", tail: ['vite v5', 'error'], elapsed: '00:41', live: 1 });
+	});
+
+	it('keeps what the app printed when it didn’t start, after the log', () => {
+		const failed = row({ status: 'failed', failure: { step: 'cloud_run_deploy', message: 'no', tail: ['Secret overlaps'], runtime_logs: ['Error: no DATABASE_URL'] } });
+		expect(failedPublish(overview([failed]))?.tail).toEqual(['Secret overlaps', 'Error: no DATABASE_URL']);
 	});
 
 	it('says nothing is live when it was the first (G3), and falls back to the row’s error without a failure', () => {

@@ -31,6 +31,7 @@ export type PhoneSheet =
 	| 'skills'
 	| 'memory'
 	| 'database'
+	| 'hosting'
 	| 'settings'
 	| 'visibility'
 	| 'people'
@@ -62,7 +63,7 @@ export function publishPill(button: PublishState, role: string | null, asked: bo
 	return { kind: 'none' };
 }
 
-export type RunningPublish = { id: string | null; version: number; elapsed: string };
+export type RunningPublish = { id: string | null; version: number; elapsed: string; step?: string };
 
 /**
  * The production publish going on. While the app's backend is made or its data updated first, the
@@ -70,7 +71,7 @@ export type RunningPublish = { id: string | null; version: number; elapsed: stri
  */
 export function runningPublish(overview: DeployOverview | null, next: number, elapsed: string): RunningPublish | null {
 	const row = overview?.publishes.find((one) => one.environment === 'production' && one.status === 'running');
-	if (row) return { id: row.id, version: row.version, elapsed };
+	if (row) return { id: row.id, version: row.version, elapsed, ...(row.step && { step: row.step }) };
 	const setup = overview?.backend_setup;
 	return setup && setup.state !== 'failed' ? { id: null, version: next, elapsed } : null;
 }
@@ -100,7 +101,7 @@ export function failedPublish(overview: DeployOverview, _timeZone?: string): Fai
 		number: newest.version,
 		step: failure?.step || 'publish',
 		message: failure?.message || newest.error || '',
-		tail: failure?.tail ?? [],
+		tail: [...(failure?.tail ?? []), ...(failure?.runtime_logs ?? [])],
 		elapsed: elapsed(newest.created_at, newest.finished_at),
 		live: live?.version ?? null,
 	};

@@ -776,6 +776,38 @@ async function publishBeingPrepared(page) {
 	await page.waitForTimeout(350);
 }
 
+async function publishAtAStep(page) {
+	let asked = false;
+	await page.route(`**/projects/${BUILD_WEB_PROJECT_ID}/deploy`, async (route) => {
+		if (route.request().method() === 'POST') {
+			asked = true;
+			return route.fulfill({ status: 202, json: { preparing: true } });
+		}
+		const response = await route.fetch();
+		const overview = await response.json();
+		const created_at = new Date(Date.now() - 95_000).toISOString();
+		const running = { ...overview.publishes[0], id: 'pub-4', version: 4, status: 'running', url: null, is_live: false, can_roll_back: false, created_at, finished_at: null, step: 'migrations' };
+		return route.fulfill({ response, json: asked ? { ...overview, database: 'postgres', publishes: [running, ...overview.publishes] } : overview });
+	});
+	const dialog = page.getByRole('dialog');
+	await (await openPublish(page)).click();
+	await dialog.waitFor({ state: 'hidden' });
+	await page.getByRole('button', { name: /Publishing/ }).first().click();
+	await dialog.getByText('Preparing database').waitFor();
+	await page.waitForTimeout(350);
+}
+
+async function openHosting(page) {
+	if (page.viewportSize().width < 768) {
+		await page.getByRole('button', { name: 'Project options' }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Hosting' }).click();
+	} else {
+		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Hosting' }).click();
+	}
+	await page.getByRole('listitem', { name: 'Relay functions' }).waitFor({ timeout: 15_000 });
+	await page.waitForTimeout(450);
+}
+
 const CAPTURE_SPECS = [
 	{
 		key: 'AUTH-02/register-desktop',
@@ -1401,6 +1433,38 @@ const CAPTURE_SPECS = [
 		act: publishBeingPrepared,
 	},
 	{
+		key: 'BUILD-07/publish-steps',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: publishAtAStep,
+	},
+	{
+		key: 'BUILD-07/publish-steps-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: publishAtAStep,
+	},
+	{
+		key: 'BUILD-07/panel-hosting',
+		width: 1280,
+		height: 800,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: openHosting,
+	},
+	{
+		key: 'BUILD-07/panel-hosting-mobile',
+		width: 390,
+		height: 844,
+		auth: true,
+		path: `/projects/${BUILD_WEB_PROJECT_ID}`,
+		act: openHosting,
+	},
+	{
 		key: 'BUILD-07/publish-loading-mobile',
 		width: 390,
 		height: 844,
@@ -1994,7 +2058,7 @@ function buildCapturedManifests(capturedAt) {
 			route: '/(app)/projects/[id]',
 			capturedAt,
 			sections: [
-				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile', 'build-07-unreachable', 'build-07-loading-mobile'] },
+				{ id: 'build-07-main', title: 'BUILD-07 — Publish, Rollback & Export', frameIds: ['build-07-publish', 'build-07-deployments', 'build-07-preparing', 'build-07-preparing-mobile', 'build-07-unreachable', 'build-07-loading-mobile', 'build-07-steps', 'build-07-steps-mobile', 'build-07-hosting', 'build-07-hosting-mobile'] },
 			],
 			frames: [
 				{ id: 'build-07-publish', name: '1 · Confirm Publish dialog', x: 0, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Review change summary and publish live with one click.', captures: cap('BUILD-07/publish-dialog') },
@@ -2003,10 +2067,15 @@ function buildCapturedManifests(capturedAt) {
 				{ id: 'build-07-preparing-mobile', name: '4 · Getting ready on a phone', x: 1420, y: 940, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The backend is woken and the database updated before the app goes live.', captures: { dark: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-dark.webp', light: 'docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-light.webp' } },
 				{ id: 'build-07-unreachable', name: '5 · Deployments couldn’t load', x: 0, y: 1880, width: 1280, height: 800, state: 'error', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Nomi keeps trying by itself, and Retry asks at once.', captures: cap('BUILD-07/deployments-unreachable') },
 				{ id: 'build-07-loading-mobile', name: '6 · Checking on a phone', x: 1420, y: 1880, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Publish is there from the start, and turns on once its state is known.', captures: cap('BUILD-07/publish-loading-mobile') },
+				{ id: 'build-07-steps', name: '7 · Publishing, step by step', x: 2840, y: 940, width: 1280, height: 800, state: 'loading', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'Each step in plain words, with the one it is at.', captures: cap('BUILD-07/publish-steps') },
+				{ id: 'build-07-steps-mobile', name: '8 · Steps on a phone', x: 4260, y: 940, width: 390, height: 844, state: 'loading', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The same steps in the Deployments sheet.', captures: cap('BUILD-07/publish-steps-mobile') },
+				{ id: 'build-07-hosting', name: '9 · Hosting map', x: 2840, y: 0, width: 1280, height: 800, state: 'populated', viewport: 'desktop', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The app with its domain, its Relay and the functions, each with region and address.', captures: cap('BUILD-07/panel-hosting') },
+				{ id: 'build-07-hosting-mobile', name: '10 · Hosting on a phone', x: 4260, y: 0, width: 390, height: 844, state: 'populated', viewport: 'mobile', platform: 'web', liveRoute: `/projects/${BUILD_WEB_PROJECT_ID}`, caption: 'The same map from top to bottom.', captures: cap('BUILD-07/panel-hosting-mobile') },
 			],
 			edges: [
 				{ id: 'build-07-e1', fromFrameId: 'build-07-publish', toFrameId: 'build-07-deployments', fromSide: 'right', toSide: 'left', label: 'View history', kind: 'happy' },
 				{ id: 'build-07-e2', fromFrameId: 'build-07-publish', toFrameId: 'build-07-preparing', fromSide: 'bottom', toSide: 'top', label: 'Publish', kind: 'happy' },
+				{ id: 'build-07-e4', fromFrameId: 'build-07-deployments', toFrameId: 'build-07-hosting', fromSide: 'right', toSide: 'left', label: 'See where it runs', kind: 'branch' },
 				{ id: 'build-07-e3', fromFrameId: 'build-07-preparing', toFrameId: 'build-07-unreachable', fromSide: 'bottom', toSide: 'top', label: 'Can’t be read', kind: 'branch' },
 			],
 		},

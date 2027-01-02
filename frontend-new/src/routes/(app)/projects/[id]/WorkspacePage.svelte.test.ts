@@ -9,6 +9,7 @@ import '$lib/ui/tokens.css';
 const chatFeeds = vi.hoisted(() => [] as ChatHandlers[]);
 const invalidated = vi.hoisted(() => [] as unknown[]);
 const projectFeeds = vi.hoisted(() => new Set<(event: string) => void>());
+const stepFeeds = vi.hoisted(() => new Set<(publish: string, step: string) => void>());
 
 const mockLiveState = vi.hoisted(() => ({
 	people: [] as { user_id: string; name: string; view: 'preview' | 'design' | 'code' | 'terminal'; path: string | null }[],
@@ -52,6 +53,10 @@ vi.mock('$lib/projects/live.svelte', () => {
 		onDeployChange(listener: (event: string) => void) {
 			projectFeeds.add(listener);
 			return () => projectFeeds.delete(listener);
+		}
+		onPublishStep(listener: (publish: string, step: string) => void) {
+			stepFeeds.add(listener);
+			return () => stepFeeds.delete(listener);
 		}
 		onSandboxChange() {
 			return () => {};
@@ -2423,6 +2428,21 @@ describe('publishing on one screen', () => {
 		const dialog = await open({ status: 202, body: { id: 'x', status: 'running' } });
 		await expect.element(dialog).not.toBeInTheDocument();
 		expect(sent).toEqual([{ data_tables: ['menu'] }]);
+	});
+
+	it('moves to the next step as soon as the publish says so', async () => {
+		await page.viewport(1280, 800);
+		stepFeeds.clear();
+		setupFetch({ idle: true });
+		const running = { id: 'pub-2', version: 2, environment: 'production', status: 'running', step: 'cloud_run_secrets', is_live: false, can_roll_back: false, rollback_of_version: null, created_at: new Date().toISOString(), finished_at: null, created_by: 'Mario', started_by_agent: null, error: null, failure: null };
+		await render(WorkspacePage, { target: mountTarget(), props: { data: makeData({ publishes: [running] }) } });
+		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
+		const dialog = page.getByRole('dialog', { name: 'Publish warung-kopi-menu' });
+		const now = () => dialog.element().querySelector('[data-status="current"]')?.textContent ?? '';
+		await vi.waitFor(() => expect(now()).toContain('Connecting secrets'));
+		stepFeeds.forEach((tell) => tell('another-publish', 'image'));
+		stepFeeds.forEach((tell) => tell('pub-2', 'build'));
+		await vi.waitFor(() => expect(now()).toContain('Building your app'));
 	});
 
 	it('stays open when it isn’t safe', async () => {

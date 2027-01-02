@@ -114,6 +114,7 @@ impl Respond for Google {
                     let keys = |env: &str| json!({ "url": format!("https://relay.test/p/{env}"), "anon_key": format!("anon-{env}"), "service_key": format!("service-{env}") });
                     json!({ "id": id, "environments": { "dev": keys("dev"), "production": keys("production") } })
                 }
+                None if asked.ends_with("/production/schema") => json!({ "functions": { "version": 1, "functions": { "send-receipt": { "auth": "required" }, "place-order": { "auth": "public" } } } }),
                 None => json!({}),
             };
             return ok(json!({ "data": data, "error": null }));
@@ -504,6 +505,50 @@ async fn open_pages_hear_each_step_of_a_publish(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_publish_says_which_step_its_at(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    sqlx::raw_sql(
+        "CREATE TABLE steps_seen (at BIGSERIAL, step TEXT); \
+         CREATE FUNCTION note_step() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO steps_seen (step) VALUES (NEW.step); RETURN NEW; END $$; \
+         CREATE TRIGGER note_step AFTER UPDATE OF step ON project_publishes FOR EACH ROW EXECUTE FUNCTION note_step();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let project = world.project("Kopi Senja", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    world.register_database(project).await;
+    let (_, status, _, error, _) = world.publish(project).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    let seen: Vec<String> = sqlx::query_scalar("SELECT step FROM steps_seen ORDER BY at").fetch_all(&pool).await.unwrap();
+    assert_eq!(seen, ["cloud_run_identity", "cloud_run_secrets", "build", "image", "migrations", "cloud_run_deploy", "cloud_run_check"]);
+    let (_, overview) = world.call("GET", &format!("/api/projects/{project}/deploy"), None).await;
+    assert_eq!(overview["publishes"][0]["step"], "cloud_run_check", "{overview}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn hosting_shows_where_an_app_without_a_relay_runs(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let project = world.project("Kopi Senja", &[PACKAGE]).await;
+    let hosting = format!("/api/projects/{project}/hosting");
+    let (status, before) = world.call("GET", &hosting, None).await;
+    assert_eq!((status, &before["app"], &before["relay"]), (StatusCode::OK, &Value::Null, &Value::Null), "{before}");
+    let (_, status, url, error, _) = world.publish(project).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    sqlx::query("INSERT INTO project_domains (project_id, hostname, token, verified_at, is_primary) VALUES ($1, 'kopisenja.test', 't1', now(), true), ($1, 'baru.test', 't2', NULL, false)")
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, map) = world.call("GET", &hosting, None).await;
+    assert_eq!((&map["app"]["name"], &map["app"]["host"], &map["app"]["version"]), (&json!("Kopi Senja"), &json!("cloud_run"), &json!(1)), "{map}");
+    assert_eq!((map["app"]["url"].as_str(), map["app"]["region"].as_str()), (url.as_deref(), Some("asia-southeast2")), "{map}");
+    assert_eq!(map["app"]["domains"], json!([{ "hostname": "kopisenja.test", "ready": true }, { "hostname": "baru.test", "ready": false }]));
+    assert_eq!((&map["relay"], &map["functions"]), (&Value::Null, &Value::Null));
+    let stranger = format!("/api/projects/{}/hosting", Uuid::new_v4());
+    assert_eq!(world.call("GET", &stranger, None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn open_pages_hear_when_a_secret_is_saved_or_removed(pool: PgPool) {
     nomi_server::project_events::observe_changes_for_test(|project, what| ANNOUNCED.lock().unwrap().push((project, what.to_string())));
     let world = World::new(pool).await;
@@ -679,6 +724,13 @@ async fn published_projects_share_one_relay_at_google(pool: PgPool) {
         let kept = cloud.secrets.iter().find(|(id, _)| id.contains(&project.simple().to_string()) && id.ends_with("NOMI_SERVICE_KEY")).unwrap();
         assert_eq!(kept.1, &["service-production"]);
     }
+    let (_, map) = world.call("GET", &format!("/api/projects/{project}/hosting"), None).await;
+    assert_eq!(map["relay"], json!({ "url": "https://relay.test/p/production", "region": "asia-southeast2", "state": "ready" }), "{map}");
+    assert_eq!(map["functions"], json!({ "url": "https://relay.test/p/production/functions", "region": "asia-southeast2", "names": ["place-order", "send-receipt"] }));
+    assert!(!map.to_string().contains("anon-") && !map.to_string().contains("service-production"), "no keys on the map");
+    sqlx::query("UPDATE shared_production_relay SET region = 'europe-west1'").execute(&pool).await.unwrap();
+    let (_, moved) = world.call("GET", &format!("/api/projects/{project}/hosting"), None).await;
+    assert_eq!(moved["relay"]["region"], "europe-west1", "where it was put, not where the next one goes");
 
     // One whose live data is already somewhere else stays there, even while that isn't answering.
     let elsewhere = on_relay("Lama").await;
@@ -686,6 +738,9 @@ async fn published_projects_share_one_relay_at_google(pool: PgPool) {
     sqlx::query("UPDATE project_relays SET state = 'failed', error = 'down' WHERE project_id = $1 AND env = 'production'").bind(elsewhere).execute(&pool).await.unwrap();
     world.call("POST", &format!("/api/projects/{elsewhere}/deploy/publish"), Some(json!({}))).await;
     assert_eq!(stack(&pool, elsewhere, "production").await.unwrap().unwrap().url.as_deref(), Some("https://own-relay.test"));
+    let (_, map) = world.call("GET", &format!("/api/projects/{elsewhere}/hosting"), None).await;
+    assert_eq!(map["relay"], json!({ "url": "https://own-relay.test", "region": null, "state": "failed" }), "{map}");
+    assert_eq!(map["functions"]["names"], Value::Null);
 
     // A first try at Shipyard that never got an app online left only an address behind.
     let stranded = on_relay("Gagal").await;
