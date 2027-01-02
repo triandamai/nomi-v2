@@ -130,6 +130,8 @@ const CANONICAL_ORDER: &[&str] = &[
     "minimalist",
     "professional",
     "elegant",
+    "bold",
+    "futuristic",
     "design-system",
     "writing",
     "accessibility",
@@ -208,6 +210,8 @@ fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> 
             "minimalist" => ctx.style == Some(Style::Minimalist) && !ctx.has_approved_design,
             "professional" => ctx.style == Some(Style::Professional) && !ctx.has_approved_design,
             "elegant" => ctx.style == Some(Style::Elegant) && !ctx.has_approved_design,
+            "bold" => ctx.style == Some(Style::Bold) && !ctx.has_approved_design,
+            "futuristic" => ctx.style == Some(Style::Futuristic) && !ctx.has_approved_design,
             "build-from-design" => ctx.has_approved_design,
             "feedback-loop" => ctx.is_revision || matches_any(ctx.request_text, FEEDBACK_KEYWORDS),
             _ => false,
@@ -243,7 +247,7 @@ mod tests {
 
     #[test]
     fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
-        assert_eq!(SKILLS.len(), 15);
+        assert_eq!(SKILLS.len(), 17);
         let mut seen = HashSet::new();
         for skill in SKILLS {
             let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
@@ -564,6 +568,17 @@ mod tests {
             assert!(!style.contains(brand), "{brand} is someone else's brand");
         }
         assert!(style.len() < 3_800, "{} bytes", style.len());
+    }
+
+    #[test]
+    fn bold_and_futuristic_reach_koda_and_sora_only_when_asked_for() {
+        for (style, skill, other) in [(Style::Bold, "bold", "futuristic"), (Style::Futuristic, "futuristic", "bold")] {
+            let asked = CraftContext { style: Some(style), ..minimalist_ctx(Audience::Koda) };
+            assert!(names(&asked).contains(&skill) && !names(&asked).contains(&other) && !names(&asked).contains(&"minimalist"));
+            assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&skill));
+            assert!(!names(&CraftContext { style: None, ..asked }).contains(&skill));
+            assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&skill), "an approved design decides how the app looks");
+        }
     }
 
     #[test]
