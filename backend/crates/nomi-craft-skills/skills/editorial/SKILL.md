@@ -16,13 +16,14 @@ It looks edited, like a good magazine: someone chose the pictures, gave one of t
 - One strong ink beside black, taken from the subject: red, cobalt, deep green or orange. It is used large, for the giant name or for a whole field.
 - Never a column of text on the left with a photo in a box on the right. Choose what this business can really show:
   - with several stories or works of equal weight, the strongest choice: four or five columns over the full height, thin lines between them, name at the top and one true fact at the foot, 110-270 px in the ink (page, year, price). One is open from the start, two to three times as wide, filled by its photo with white letters. Tapping another opens that one
-  - the name or the piece runs from edge to edge in the ink, 200-400 px high, and the real piece, cut out of its photo, stands in front of it. Two or three small facts sit on the grid in the corners
+  - the name runs from edge to edge in the ink or black, and the real piece, cut out of its photo, stands in front of it. Two or three small facts sit on the grid in the corners
   - the screen is two full fields that meet without a gap: one in the ink with a large title at the top and a short text at its foot, the other one photo that touches every edge
   - one photo fills the screen and the title is set across it from edge to edge, where the photo is calm.
 
 ## Letters
 - Two voices and little in between: a giant title, and small text of 14-18 px that is set carefully.
-- The title is a sharp condensed serif or a tight heavy grotesque with character (Libre Caslon Condensed, Gloock, Archivo at 75-100% width, Schibsted Grotesk), 120-400 px, line height 0.8-0.95. Measure its width and set the size from that, also when the window changes. Captions and facts stay upright in normal case.
+- The giant name is a plain sans, medium to heavy, in normal case, 120-560 px, line height 0.75-0.95: a neutral grotesque, or a narrow heavy one for a long name. Measure its width and set the size from that, also when the window changes, so it ends at the right margin. It is set once on a screen, not again in the menu.
+- Titles of stories and columns use the same sans, 28-150 px, line height 0.8-1: the lines sit close like one block and no letter touches the line above. A calm book serif may set the reading text, or titles up to 64 px when the subject is literature or history.
 
 ## Photos and colour
 - A piece in front of letters or on the ink is a cut-out (`cut_out`). Every other picture keeps its own proportions and is cut square.

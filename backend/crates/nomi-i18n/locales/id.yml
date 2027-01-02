@@ -273,6 +273,14 @@ deploy:
   phase_configure: "menyiapkan"
   phase_deploy: "menjalankan aplikasi"
   phase_finalize: "menyelesaikan"
+  chat_failed_while: "Publikasi ke %{env} gagal saat %{doing}: %{message}"
+  step_preparing: "menyiapkan database"
+  step_cloud_run_identity: "mengatur akses"
+  step_cloud_run_secrets: "menghubungkan secrets"
+  step_image: "mengemas aplikasi"
+  step_migrations: "memperbarui database"
+  step_cloud_run_deploy: "menjalankan aplikasi"
+  step_cloud_run_check: "memeriksa apakah aplikasinya terbuka"
 
 project:
   transferred_title: "%{name} dipindahkan ke %{org}"

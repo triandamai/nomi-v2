@@ -340,3 +340,119 @@ async fn an_error_without_a_status_keeps_the_providers_words_and_an_empty_one_is
     let fine = answer("data: {\"error\":null,\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n").await.unwrap();
     assert_eq!(fine.content, vec![ContentBlock::Text { text: "hi".to_string() }]);
 }
+
+/// How CommandCode says no: a successful reply with the refusal inside.
+const REFUSED_INSIDE: &str = concat!(
+    "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+    "data: {\"error\":{\"code\":\"invalid_request\",\"message\":\"The model rejected this request. It may not support the input you sent (e.g. images on a text-only model) or a parameter is invalid.\",\"type\":\"bad_request\"}}\n\n",
+);
+
+fn effort(request: &wiremock::Request) -> Option<String> {
+    request.body_json::<serde_json::Value>().unwrap()["reasoning_effort"].as_str().map(str::to_string)
+}
+
+#[tokio::test]
+async fn a_refusal_inside_a_reply_is_asked_again_in_other_words() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(|request: &wiremock::Request| effort(request).is_none())
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REFUSED_INSIDE, "text/event-stream")).with_priority(2).mount(&server).await;
+
+    ask(&server, "refused-inside/model", false).await.unwrap();
+    ask(&server, "refused-inside/model", false).await.unwrap();
+
+    let sent = asked_for(&server).await;
+    assert_eq!(sent, [serde_json::json!("off"), serde_json::json!("none"), serde_json::Value::Null, serde_json::Value::Null]);
+}
+
+#[tokio::test]
+async fn a_refusal_inside_a_reply_that_no_words_help_keeps_what_was_said() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REFUSED_INSIDE, "text/event-stream")).mount(&server).await;
+
+    let error = ask(&server, "refused-inside-always/model", false).await.unwrap_err();
+
+    assert!(error.failure_details().provider_message.unwrap().starts_with("The model rejected this request."), "{error}");
+}
+
+#[tokio::test]
+async fn a_limit_refused_inside_a_reply_is_lowered() {
+    let refused = "data: {\"error\":{\"code\":400,\"message\":\"max_tokens is too large: this model supports at most 4096\"}}\n\n";
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(|request: &wiremock::Request| room(request) <= 4_096)
+        .respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream"))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(refused, "text/event-stream")).with_priority(2).mount(&server).await;
+
+    ask(&server, "limit-inside/model", false).await.unwrap();
+}
+
+#[tokio::test]
+async fn kimi_k3_always_thinks_so_it_is_asked_to_think_little() {
+    for model in ["moonshotai/Kimi-K3", "kimi-k3.1-pro"] {
+        let server = MockServer::start().await;
+        answers(&server, Some("low")).await;
+        ask(&server, model, false).await.unwrap();
+        assert_eq!(asked_for(&server).await, ["low"], "{model}");
+    }
+}
+
+fn a_tool_step(thought: Option<&str>) -> LlmRequest {
+    let mut said = vec![ContentBlock::ToolUse { id: "call_1".into(), name: "read_file".into(), input: serde_json::json!({ "path": "a.ts" }), thought_signature: None }];
+    if let Some(text) = thought {
+        said.insert(0, ContentBlock::Thinking { text: text.into(), signature: None });
+    }
+    let mut request = hello();
+    request.messages.push(LlmMessage { role: LlmRole::Assistant, content: said });
+    request.messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::ToolResult { tool_use_id: "call_1".into(), content: "ok".into(), is_error: false }] });
+    LlmRequest { enable_reasoning: true, ..request }
+}
+
+async fn step_sent_to(model: &str, request: LlmRequest) -> serde_json::Value {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(REPLY, "text/event-stream")).mount(&server).await;
+    let provider = build_provider(ModelConfig { model_id: model.to_string(), ..compatible(server.uri(), vec![]) }, reqwest::Client::new());
+    collect_stream(provider.complete_stream(request).await.unwrap()).await.unwrap();
+    let sent = server.received_requests().await.unwrap()[0].body_json::<serde_json::Value>().unwrap();
+    sent["messages"].as_array().unwrap().iter().find(|message| message["role"] == "assistant").unwrap().clone()
+}
+
+#[tokio::test]
+async fn kimi_gets_its_own_thinking_back_with_each_tool_step() {
+    let step = step_sent_to("moonshotai/Kimi-K3", a_tool_step(Some("I should read the file"))).await;
+    assert_eq!(step["reasoning_content"], "I should read the file");
+    assert_eq!(step["tool_calls"][0]["id"], "call_1");
+}
+
+/// Steps kept from an earlier run, or taken by another model, have no thinking to give back.
+#[tokio::test]
+async fn kimi_is_never_sent_a_tool_step_without_thinking() {
+    let step = step_sent_to("moonshotai/Kimi-K3", a_tool_step(None)).await;
+    assert_eq!(step["reasoning_content"], " ");
+}
+
+#[tokio::test]
+async fn other_models_are_not_sent_thinking_they_did_not_ask_for() {
+    let step = step_sent_to("some/model", a_tool_step(Some("hm"))).await;
+    assert!(step.get("reasoning_content").is_none(), "{step}");
+}
+
+#[tokio::test]
+async fn thinking_is_heard_under_either_name_when_the_other_is_empty() {
+    let body = concat!(
+        "data: {\"choices\":[{\"delta\":{\"reasoning\":null,\"reasoning_content\":\"let me look\"},\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_raw(body, "text/event-stream")).mount(&server).await;
+    let response = collect_stream(build_provider(compatible(server.uri(), vec![]), reqwest::Client::new()).complete_stream(hello()).await.unwrap()).await.unwrap();
+    assert_eq!(response.content[0], ContentBlock::Thinking { text: "let me look".to_string(), signature: None });
+}

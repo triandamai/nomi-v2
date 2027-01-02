@@ -2243,6 +2243,18 @@ const server = createServer((req, res) => {
 				}
 			}
 
+			if (rest === 'hosting' && req.method === 'GET') {
+				const live = project.publishes.find((row) => row.is_live);
+				const relay = 'https://nomi-relay-4242.asia-southeast2.run.app/p/warung-kopi-menu';
+				sendJson(res, 200, {
+					app: live
+						? { name: project.name, url: project.deploy_url, region: 'asia-southeast2', host: 'cloud_run', version: live.version, domains: project.ownDomains.map((one) => ({ hostname: one.hostname, ready: one.status === 'verified' })) }
+						: null,
+					relay: live ? { url: relay, region: 'asia-southeast2', state: 'ready' } : null,
+					functions: live ? { url: `${relay}/functions`, region: 'asia-southeast2', names: ['daily-report', 'place-order', 'send-receipt'] } : null,
+				});
+				return true;
+			}
 			if (rest === 'deploy' && req.method === 'GET') {
 				return sendJson(res, 200, {
 					available: true,

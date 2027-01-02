@@ -22,4 +22,18 @@ describe('DeploymentsPanel', () => {
 		await stop().click();
 		expect(onStopPublish).toHaveBeenCalledWith('p2');
 	});
+
+	it('shows the steps in plain words, with the one it is at', async () => {
+		const { container } = await render(DeploymentsPanel, { available: true, rows: [], nextNumber: 2, running: { id: 'p2', version: 2, elapsed: '0:20', step: 'cloud_run_secrets' } });
+		await expect.element(page.getByText('Preparing database')).toBeVisible();
+		await expect.element(page.getByText(m.publish_step_check())).toBeVisible();
+		expect(container.querySelector('[data-status="current"]')?.textContent).toContain(m.publish_step_secrets());
+		expect(container.textContent).not.toContain('cloud_run');
+	});
+
+	it('names the step a publish failed at in words', async () => {
+		const { container } = await render(DeploymentsPanel, { available: true, rows: [], nextNumber: 2, failure: { number: 2, step: 'cloud_run_deploy', message: 'no room', tail: [], elapsed: null, live: null } });
+		await expect.element(page.getByText(m.pb_failed_first({ step: m.publish_failed_start() }))).toBeVisible();
+		expect(container.textContent).not.toContain('cloud_run');
+	});
 });

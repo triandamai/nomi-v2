@@ -1526,12 +1526,35 @@ async fn post_failure_notice(
     };
     let locale = session_owner_locale(conn, session_id).await;
     let explanation = err.user_message_in(locale);
+    let blocks = err.notice_blocks(Some(retry));
+    let trailing: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, (is_notice AND sender_channel_identity_id IS NULL AND agent_display_name IS NULL \
+         AND content_blocks->0->>'kind' = 'run_failed') \
+         FROM messages WHERE session_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut **conn)
+    .await
+    .ok()
+    .flatten();
+    if let Some((existing_id, true)) = trailing {
+        let updated = sqlx::query("UPDATE messages SET content = $2, content_blocks = $3, created_at = now() WHERE id = $1")
+            .bind(existing_id)
+            .bind(&explanation)
+            .bind(&blocks)
+            .execute(&mut **conn)
+            .await;
+        if updated.is_ok() {
+            let _ = mqtt.publish(session_id, &StreamEnvelope::MessageUpdated { message_id: existing_id }).await;
+            return explanation;
+        }
+    }
     let inserted: Result<Uuid, sqlx::Error> = sqlx::query_scalar(
         "INSERT INTO messages (session_id, sender_channel_identity_id, content, content_blocks, agent_display_name, is_notice) VALUES ($1, NULL, $2, $3, NULL, true) RETURNING id",
     )
     .bind(session_id)
     .bind(&explanation)
-    .bind(err.notice_blocks(Some(retry)))
+    .bind(&blocks)
     .fetch_one(&mut **conn)
     .await;
     if let Ok(message_id) = inserted {

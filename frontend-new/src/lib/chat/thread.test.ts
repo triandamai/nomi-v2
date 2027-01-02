@@ -77,6 +77,17 @@ describe('threadEntries', () => {
 		expect(entries.at(-1)).toMatchObject({ type: 'reply', failure: { kind: 'provider_down', retry: true } });
 	});
 
+	it('collapses consecutive error bubbles into one card so one turn never bombs the chat', () => {
+		const user = msg({ sender: 'user', agent_display_name: null, content: 'Lanjutkan dari bagian terakhir' });
+		const err1 = msg({ content: 'Something went wrong talking to the AI provider. Send your message again.', content_blocks: [{ kind: 'run_failed', retry: { target: 'turn', turn_job_id: 't1' } }] });
+		const err2 = msg({ content: 'Something went wrong talking to the AI provider. Send your message again.', content_blocks: [{ kind: 'run_failed', retry: { target: 'turn', turn_job_id: 't2' } }] });
+		const err3 = msg({ content: 'Something went wrong talking to the AI provider. Send your message again.', content_blocks: [{ kind: 'run_failed', retry: { target: 'turn', turn_job_id: 't3' } }] });
+		const entries = threadEntries([user, err1, err2, err3], options);
+		const failures = entries.filter((entry) => entry.type === 'reply' && entry.failure);
+		expect(failures).toHaveLength(1);
+		expect(failures[0]).toMatchObject({ type: 'reply', key: err3.id, message: { id: err3.id } });
+	});
+
 	it('turns a follow-ups card into follow-ups for the reply before it, while they still apply', () => {
 		const user = msg({ sender: 'user', agent_display_name: null });
 		const reply = msg({ content: 'Done.' });
@@ -220,5 +231,60 @@ describe('withLiveWork', () => {
 		const second = msg({ sender: 'user', agent_display_name: null });
 		expect(withLiveWork(threadEntries([first, old, second], options), ['Koda']).shown).toHaveLength(4);
 		expect(withLiveWork(threadEntries([first, old], options), ['Sora']).shown).toHaveLength(3);
+	});
+});
+
+describe('a publish in the thread', () => {
+	const noted = (ok: boolean, at: string, environment = 'production') =>
+		msg({ content: ok ? 'Published to production' : 'Publishing to production failed', at, agent_display_name: null, content_blocks: [{ kind: 'project_event', event: 'deploy', ok, environment, text: '' }] as unknown as RenderedMessage['content_blocks'] });
+	const user = (at: string) => msg({ sender: 'user', agent_display_name: null, at });
+	const failed = { id: 'p1', at: '2026-10-21T07:10:00Z', outcome: 'failed' as const, alone: true };
+
+	it('draws a failed publish once, where its message is, with what came later below it', () => {
+		const note = noted(false, '2026-10-21T07:10:01Z');
+		const later = msg({ content: 'Fixed.', at: '2026-10-21T07:21:00Z' });
+		const entries = threadEntries([user('2026-10-21T07:00:00Z'), note, user('2026-10-21T07:20:00Z'), later], { ...options, moments: [failed] });
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'moment', 'user', 'reply']);
+		expect(entries[2]).toMatchObject({ moment: failed, message: note });
+	});
+
+	it('puts a publish the chat has no message for where it happened', () => {
+		const entries = threadEntries([user('2026-10-21T07:00:00Z'), user('2026-10-21T07:20:00Z')], { ...options, moments: [failed] });
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'moment', 'user']);
+		expect(threadEntries([], { ...options, moments: [failed] }).map((entry) => entry.type)).toEqual(['day', 'moment']);
+	});
+
+	it('leaves out an old failure the chat said nothing about', () => {
+		expect(threadEntries([user('2026-10-21T07:20:00Z')], { ...options, moments: [{ ...failed, alone: false }] }).map((entry) => entry.type)).toEqual(['day', 'user']);
+	});
+
+	it('gives each failure its own message and leaves the ones about another place as they read', () => {
+		const first = noted(false, '2026-10-21T07:10:01Z');
+		const second = noted(false, '2026-10-21T07:12:01Z');
+		const dev = noted(false, '2026-10-21T07:12:30Z', 'dev');
+		const again = { id: 'p2', at: '2026-10-21T07:12:00Z', outcome: 'failed' as const, alone: true };
+		const entries = threadEntries([first, second, dev], { ...options, moments: [again, failed] });
+		expect(entries.slice(1)).toMatchObject([
+			{ type: 'moment', moment: { id: 'p1' }, message: first },
+			{ type: 'moment', moment: { id: 'p2' }, message: second },
+			{ type: 'reply', message: dev },
+		]);
+	});
+
+	it('keeps the message that says the app is live and puts its card after it', () => {
+		const note = noted(true, '2026-10-21T07:10:01Z');
+		const entries = threadEntries([note, user('2026-10-21T07:20:00Z')], { ...options, moments: [{ id: 'p3', at: '2026-10-21T07:10:00Z', outcome: 'live', alone: true }] });
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'reply', 'moment', 'user']);
+	});
+
+	it('keeps the offer to fix it off the reply before, since the card has the button', () => {
+		const offer = msg({ agent_display_name: 'Nomi', at: '2026-10-21T07:10:02Z', content_blocks: [{ kind: 'suggestions', items: ['Fix it'] }] as RenderedMessage['content_blocks'] });
+		const entries = threadEntries([user('2026-10-21T07:00:00Z'), msg({ content: 'Done.', at: '2026-10-21T07:01:00Z' }), noted(false, '2026-10-21T07:10:01Z'), offer], { ...options, moments: [failed] });
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply', 'moment']);
+		expect(entries[2]).toMatchObject({ followUps: [] });
+	});
+
+	it('leaves the failed message as it reads when the publish is unknown', () => {
+		expect(threadEntries([noted(false, '2026-10-21T07:10:01Z')], options).map((entry) => entry.type)).toEqual(['day', 'reply']);
 	});
 });

@@ -41,6 +41,15 @@ const tick = (name: RegExp) => page.getByRole('checkbox', { name });
 describe('PublishDialog', () => {
 	afterEach(() => vi.restoreAllMocks());
 
+	it('lists the steps in plain words, with the one it is at', async () => {
+		await page.viewport(320, 720);
+		const { target } = await draw({ running: { elapsed: '1:35', step: 'build' } });
+		await expect.element(page.getByText('Preparing database')).toBeVisible();
+		expect(target.querySelector('[data-status="current"]')?.textContent).toContain('Building your app');
+		const panel = target.querySelector<HTMLElement>('.nv-dlg-panel')!;
+		expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+	});
+
 	it('says what it waits for while the publish is prepared, with nothing to stop yet', async () => {
 		await page.viewport(320, 720);
 		const { target, onclose } = await draw({ running: { elapsed: '1:35', preparing: true } });

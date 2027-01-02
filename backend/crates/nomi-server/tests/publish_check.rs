@@ -95,6 +95,19 @@ impl Shop {
         panic!("never got there: {}", self.overview().await);
     }
 
+    /// How many chat messages say `what`. The publish is closed just before the chat hears of it, so
+    /// this waits for the first one.
+    async fn told_in_the_chat(&self, what: &str) -> i64 {
+        for _ in 0..100 {
+            let told: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE session_id = $1 AND content LIKE '%' || $2 || '%'").bind(self.session).bind(what).fetch_one(&self.app.pool).await.unwrap();
+            if told > 0 {
+                return told;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        0
+    }
+
     async fn went_live(&self) {
         sqlx::query("INSERT INTO project_publishes (project_id, environment, status, manifest, files_version, created_by, url) VALUES ($1, 'production', 'succeeded', '{}', 1, $2, 'https://kasir.apps.test')")
             .bind(self.project)
@@ -417,12 +430,12 @@ async fn a_publish_that_fails_after_the_answer_says_why_in_the_history(pool: PgP
     assert!(failed["error"].as_str().unwrap().contains("relation menu already exists"), "{failed}");
     assert_eq!((&failed["failure"]["step"], failed["finished_at"].is_string()), (&json!("preparing"), true), "{failed}");
     assert!(now["backend_setup"].is_null(), "{now}");
-    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE session_id = $1 AND content LIKE '%relation menu already exists%'").bind(shop.session).fetch_one(&shop.app.pool).await.unwrap();
-    assert_eq!(told, 1);
+    assert_eq!(shop.told_in_the_chat("relation menu already exists").await, 1);
     assert_eq!(shop.sent_to_the_host().await, 0);
 
     shop.data.migrates_slowly(Duration::ZERO, None);
     assert_eq!(shop.publish(json!([])).await.0, StatusCode::ACCEPTED, "it can be tried again at once");
+    assert_eq!(shop.told_in_the_chat("relation menu already exists").await, 1, "and it's said only once");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

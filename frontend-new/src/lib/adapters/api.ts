@@ -632,6 +632,8 @@ export type PublishRow = {
 	created_at: string;
 	finished_at: string | null;
 	is_live: boolean;
+	/** The step a running publish is at, where its host says (`publishes[].step`). */
+	step?: string | null;
 	/** Where a failed publish stopped and what it printed (`publishes[].failure`), where the backend kept it. */
 	failure?: PublishFailure | null;
 };
@@ -648,12 +650,21 @@ export type PublishFailure = {
 /** `GET /api/projects/:id/deploy`: whether this Nomi can publish, the publishes, what's waiting to go live. */
 export type DeployOverview = {
 	available: boolean;
+	/** `postgres` or `sqlite` for an app with a database of its own; `none` otherwise. */
+	database?: string;
 	role: string;
 	url: string | null;
 	publishes: PublishRow[];
 	/** The app's backend being made, or a publish being prepared (`state: 'preparing'`), before the publish has a row. */
 	backend_setup: { message?: string; state?: string; started_at?: string | null } | null;
 	unpublished_changes: number | null;
+};
+
+/** `GET /api/projects/:id/hosting`: where the published app, its Relay and that Relay's functions run. */
+export type HostingMap = {
+	app: { name: string; url: string | null; region: string | null; host: string; version: number; domains: { hostname: string; ready: boolean }[] } | null;
+	relay: { url: string | null; region: string | null; state: string } | null;
+	functions: { url: string | null; region: string | null; names: string[] | null } | null;
 };
 
 /**

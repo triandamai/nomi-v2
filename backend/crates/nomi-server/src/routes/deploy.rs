@@ -166,6 +166,8 @@ pub struct PublishRow {
     pub started_by_agent: Option<String>,
     pub deploy_provider: String,
     pub build_runner: Option<String>,
+    /// The step a running publish is at; afterwards, the last one it reached.
+    pub step: Option<String>,
     /// The newest successful publish of its environment: what runs there now. Only the deploy
     /// overview works it out; a single publish says false.
     #[sqlx(default)]
@@ -176,7 +178,7 @@ const PUBLISH_COLUMNS: &str = "pp.id, pp.environment, pp.status, pp.url, pp.erro
      (CASE WHEN pp.deploy_provider = 'cloud_run' THEN pp.status = 'succeeded' WHEN pp.deploy_provider IN ('cloudflare', 'fly') THEN pp.artifact_key IS NOT NULL ELSE pp.source_key IS NOT NULL END) AS can_roll_back, \
      COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) AS created_by, \
      pp.created_at, pp.finished_at, pp.failure, COALESCE(rb.version, rb.files_version) AS rollback_of_version, pp.started_by_agent, \
-     pp.deploy_provider, pp.build_runner \
+     pp.deploy_provider, pp.build_runner, pp.step \
      FROM project_publishes pp \
      LEFT JOIN project_publishes rb ON rb.id = pp.rollback_of \
      LEFT JOIN user_profiles up ON up.user_id = pp.created_by \

@@ -1,17 +1,21 @@
 use async_stream::try_stream;
 use async_trait::async_trait;
-use eventsource_stream::Eventsource;
-use futures_util::StreamExt;
+use eventsource_stream::{Event, EventStreamError, Eventsource};
+use futures_util::{Stream, StreamExt};
 use serde_json::json;
 use std::collections::{BTreeMap, HashSet};
+use std::pin::Pin;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use super::types::{ContentBlock, LlmError, LlmEventStream, LlmRequest, LlmRole, PartialBlock, StopReason, StreamEvent};
 use super::LlmProvider;
-use crate::thinking_words::{as_it_is, first_understood, Way};
+use crate::thinking_words::{as_it_is, first_understood, Answer, Way};
 
 const SAY_NOTHING: &[Way] = &[as_it_is];
 const WORDS_FOR_NO_THINKING: &[Way] = &[|body| body["reasoning_effort"] = json!("off"), |body| body["reasoning_effort"] = json!("none"), as_it_is];
+
+/// Kimi K3 thinks whatever it's told, and refuses any level but low, high and max.
+const WORDS_FOR_LITTLE_THINKING: &[Way] = &[|body| body["reasoning_effort"] = json!("low"), as_it_is];
 
 /// Services that refused the room for unrequested thinking as more than their model can write.
 static WITHOUT_ROOM: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
@@ -65,6 +69,7 @@ impl OpenAiProvider {
 
     fn ways_to_ask(&self, request: &LlmRequest) -> &'static [Way] {
         match self.may_think_unasked(request) {
+            true if self.model.to_lowercase().contains("kimi-k3") => WORDS_FOR_LITTLE_THINKING,
             true => WORDS_FOR_NO_THINKING,
             false => SAY_NOTHING,
         }
@@ -91,14 +96,13 @@ impl OpenAiProvider {
             let mut media_parts = Vec::new();
             let mut tool_calls = Vec::new();
             let mut tool_result_messages = Vec::new();
+            let mut thoughts = Vec::new();
 
             for block in &m.content {
                 match block {
                     ContentBlock::Text { text } => text_parts.push(text.clone()),
-                    // Chat Completions has no "thinking" message part, and this text is only
-                    // ever a synthetic reasoning-tokens note anyway (see complete_stream below,
-                    // and `is_reasoning_model`) — nothing meaningful to replay.
-                    ContentBlock::Thinking { .. } => {}
+                    // Chat Completions has no "thinking" message part; only Kimi wants it back.
+                    ContentBlock::Thinking { text, .. } => thoughts.push(text.as_str()),
                     ContentBlock::Media { media_type, data, name } => match crate::media::openai_style_part(media_type, data, name) {
                         Some(part) => media_parts.push(part),
                         None => text_parts.push(crate::media::unreadable_note(name, media_type)),
@@ -139,6 +143,14 @@ impl OpenAiProvider {
                 };
                 if !tool_calls.is_empty() {
                     msg["tool_calls"] = json!(tool_calls);
+                }
+                if is_kimi(&self.model) && m.role == LlmRole::Assistant {
+                    let thought = thoughts.concat();
+                    if !thought.is_empty() {
+                        msg["reasoning_content"] = json!(thought);
+                    } else if msg.get("tool_calls").is_some() {
+                        msg["reasoning_content"] = json!(NO_THOUGHT_KEPT);
+                    }
                 }
                 messages.push(msg);
             }
@@ -193,6 +205,65 @@ fn role_to_str(role: &LlmRole) -> &'static str {
     }
 }
 
+/// Kimi refuses a tool step that comes back without the thinking that led to it. Steps from an
+/// earlier run or another model have none, so they say so with a blank.
+const NO_THOUGHT_KEPT: &str = " ";
+
+fn is_kimi(model_id: &str) -> bool {
+    model_id.to_lowercase().contains("kimi-")
+}
+
+type Events = Pin<Box<dyn Stream<Item = Result<Event, EventStreamError<reqwest::Error>>> + Send>>;
+
+/// A reply read up to its first words, so a refusal is known before anything is passed on.
+enum Opened {
+    Refused { status: reqwest::StatusCode, text: String },
+    /// `refused`: a gateway answered 200 and then put the refusal inside.
+    Speaking { events: Events, refused: Option<(reqwest::StatusCode, String)> },
+}
+
+impl Opened {
+    async fn read(response: reqwest::Response) -> Self {
+        let status = response.status();
+        if !status.is_success() {
+            return Self::Refused { status, text: response.text().await.unwrap_or_default() };
+        }
+        let mut events = response.bytes_stream().eventsource();
+        let mut heard = Vec::new();
+        let mut refused = None;
+        while let Some(event) = events.next().await {
+            let chunk = event.as_ref().ok().and_then(|event| serde_json::from_str::<serde_json::Value>(&event.data).ok());
+            let says_nothing = chunk.as_ref().is_some_and(says_nothing_yet);
+            refused = chunk.and_then(|chunk| LlmError::status_inside_a_reply(&chunk).map(|status| (status, chunk["error"].to_string())));
+            heard.push(event);
+            if !says_nothing {
+                break;
+            }
+        }
+        Self::Speaking { events: Box::pin(futures_util::stream::iter(heard).chain(events)), refused }
+    }
+
+    fn refusal(&self) -> Option<(reqwest::StatusCode, &str)> {
+        match self {
+            Self::Refused { status, text } => Some((*status, text)),
+            Self::Speaking { refused, .. } => refused.as_ref().map(|(status, text)| (*status, text.as_str())),
+        }
+    }
+}
+
+impl Answer for Opened {
+    fn status(&self) -> reqwest::StatusCode {
+        self.refusal().map_or(reqwest::StatusCode::OK, |(status, _)| status)
+    }
+}
+
+/// A chunk that only opens the reply: who speaks, and no words, thinking, tools or end yet.
+fn says_nothing_yet(chunk: &serde_json::Value) -> bool {
+    let Some(choice) = chunk.pointer("/choices/0") else { return false };
+    let empty = |name: &str| choice["delta"].get(name).is_none_or(|value| value.is_null() || value == "" || value.as_array().is_some_and(Vec::is_empty));
+    chunk.get("error").is_none_or(|error| error.is_null()) && choice["finish_reason"].is_null() && ["content", "reasoning", "reasoning_content", "tool_calls"].into_iter().all(empty)
+}
+
 fn is_reasoning_model(model_id: &str) -> bool {
     let id = model_id.to_lowercase();
     id.starts_with("o1") || id.starts_with("o3") || id.starts_with("o4") || id.contains("gpt-5")
@@ -240,40 +311,40 @@ impl LlmProvider for OpenAiProvider {
         let url = format!("{}{}/chat/completions", self.base_url, self.path_prefix);
         let service = format!("{url} {}", self.model);
         let mut has_room = self.may_think_unasked(&request) && !without_room().contains(&service);
-        let response = loop {
+        let mut events = loop {
             let mut asked = body.clone();
             if has_room {
                 asked["max_tokens"] = json!(request.max_tokens + crate::types::UNREQUESTED_THINKING_ALLOWANCE);
             }
-            let response = first_understood(&service, self.ways_to_ask(&request), asked, |body| {
-                authorize(self.client.post(&url), &self.api_key, &self.extra_headers).json(&body).send()
+            let opened = first_understood(&service, self.ways_to_ask(&request), asked, |body| {
+                let asking = authorize(self.client.post(&url), &self.api_key, &self.extra_headers).json(&body).send();
+                async { Ok(Opened::read(asking.await?).await) }
             })
             .await?;
-            let status = response.status();
-            if status.is_success() {
-                break response;
-            }
-            let text = response.text().await.unwrap_or_default();
-            if has_room && refuses_the_limit(status, &text) {
-                has_room = false;
-                without_room().insert(service.clone());
-                continue;
-            }
-            if status == reqwest::StatusCode::PAYMENT_REQUIRED {
-                if has_room {
+            if let Some((status, text)) = opened.refusal() {
+                if has_room && refuses_the_limit(status, text) {
                     has_room = false;
+                    without_room().insert(service.clone());
                     continue;
                 }
-                if let Some((name, shorter)) = shorter_reply(&body) {
-                    tracing::info!(model = %self.model, max_tokens = shorter, "the key can't cover this request: asking for a shorter reply");
-                    body[name] = json!(shorter);
-                    continue;
+                if status == reqwest::StatusCode::PAYMENT_REQUIRED {
+                    if has_room {
+                        has_room = false;
+                        continue;
+                    }
+                    if let Some((name, shorter)) = shorter_reply(&body) {
+                        tracing::info!(model = %self.model, max_tokens = shorter, "the key can't cover this request: asking for a shorter reply");
+                        body[name] = json!(shorter);
+                        continue;
+                    }
                 }
             }
-            return Err(LlmError::ProviderError(format!("{} returned {status}: {text}", self.error_name)));
+            match opened {
+                Opened::Speaking { events, .. } => break events,
+                Opened::Refused { status, text } => return Err(LlmError::ProviderError(format!("{} returned {status}: {text}", self.error_name))),
+            }
         };
 
-        let mut events = response.bytes_stream().eventsource();
         let error_name = self.error_name;
 
         let stream = try_stream! {
@@ -329,8 +400,7 @@ impl LlmProvider for OpenAiProvider {
 
                 if let Some(text) = choice
                     .get("delta")
-                    .and_then(|d| d.get("reasoning").or_else(|| d.get("reasoning_content")))
-                    .and_then(|c| c.as_str())
+                    .and_then(|d| ["reasoning", "reasoning_content"].into_iter().find_map(|name| d.get(name)?.as_str()))
                 {
                     let is_first = thinking_index.is_none();
                     let index = *thinking_index.get_or_insert_with(|| {

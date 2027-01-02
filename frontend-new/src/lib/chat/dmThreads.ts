@@ -141,6 +141,9 @@ export function rememberGroupChat(
 		if (unchanged) return;
 		groups[existingIndex] = entry;
 		writeGroups(groups);
+	} else if (!bump) {
+		const next = groups.length >= 50 ? [...groups.slice(0, 49), entry] : [...groups, entry];
+		writeGroups(next);
 	} else {
 		const filtered = groups.filter((g) => g.id !== sessionId);
 		filtered.unshift(entry);
@@ -294,15 +297,22 @@ export function getMergedGroupChats(recents: Recent[], crew: CrewLookupRow[]): G
 			.filter((r) => r.kind === 'chat' && r.href.startsWith('/chat/'))
 			.map((r) => r.href.slice('/chat/'.length)),
 	);
-	const local = getGroupChats(valid);
-	const seenIds = new Set(local.map((g) => g.id));
+	const localById = new Map(getGroupChats(valid).map((g) => [g.id, g]));
+	const seenIds = new Set<string>();
 	const boundDms = allBoundDmSessionIds(valid);
-	const merged: GroupChatEntry[] = [...local];
+	const merged: GroupChatEntry[] = [];
 
 	for (const item of recents) {
-		if (item.kind !== 'chat' || !item.href.startsWith('/chat/') || !item.agents?.length) continue;
+		if (item.kind !== 'chat' || !item.href.startsWith('/chat/')) continue;
 		const id = item.href.slice('/chat/'.length);
-		if (seenIds.has(id) || boundDms.has(id)) continue;
+		if (seenIds.has(id)) continue;
+		const localEntry = localById.get(id);
+		if (localEntry) {
+			seenIds.add(id);
+			merged.push(localEntry);
+			continue;
+		}
+		if (boundDms.has(id) || !item.agents?.length) continue;
 		const resolved: { crewId: CrewId; dmKey: string; name: string }[] = [];
 		const seenKeys = new Set<string>();
 		for (const agentType of item.agents) {

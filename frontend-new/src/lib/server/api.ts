@@ -1,4 +1,4 @@
-import { redirect, type Cookies } from '@sveltejs/kit';
+import { isRedirect, redirect, type Cookies } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import { ACCESS_COOKIE, REFRESH_COOKIE, clearSession, needsRefresh, setSession } from './session';
 
@@ -10,11 +10,48 @@ export type ApiEvent = { fetch: typeof fetch; cookies: Cookies; locals: App.Loca
 
 const apiBase = () => env.API_URL ?? 'http://localhost:8080';
 
-const SSR_READ_TIMEOUT_MS = 4_000;
+const SSR_READ_TIMEOUT_MS = 8_000;
 const AUTH_REFRESH_TIMEOUT_MS = 5_000;
 const FILE_START_TIMEOUT_MS = 60_000;
+const MAX_CONCURRENT_API_FETCHES = 6;
 
-type FetchOptions = { signedOut?: 'redirect' | 'return'; file?: boolean };
+type FetchOptions = { signedOut?: 'redirect' | 'return'; file?: boolean; priority?: 'high' | 'normal' };
+
+type RequestQueue = {
+	active: number;
+	high: Array<() => void>;
+	normal: Array<() => void>;
+};
+
+const requestQueues = new WeakMap<App.Locals, RequestQueue>();
+
+function queueFor(locals: App.Locals | undefined): RequestQueue | null {
+	if (!locals) return null;
+	let queue = requestQueues.get(locals);
+	if (!queue) {
+		queue = { active: 0, high: [], normal: [] };
+		requestQueues.set(locals, queue);
+	}
+	return queue;
+}
+
+async function withSlot<T>(locals: App.Locals | undefined, priority: 'high' | 'normal', run: () => Promise<T>): Promise<T> {
+	const queue = queueFor(locals);
+	if (!queue) return run();
+	if (queue.active >= MAX_CONCURRENT_API_FETCHES) {
+		await new Promise<void>((resolve) => {
+			(priority === 'high' ? queue.high : queue.normal).push(resolve);
+		});
+	}
+	queue.active += 1;
+	try {
+		return await run();
+	} finally {
+		queue.active -= 1;
+		const next = queue.high.shift() ?? queue.normal.shift();
+		next?.();
+	}
+}
 
 function readTimeoutSignal(init: RequestInit | undefined, timeoutMs: number): AbortSignal | undefined {
 	if (init?.signal || timeoutMs <= 0 || typeof AbortSignal?.timeout !== 'function') return init?.signal ?? undefined;
@@ -92,11 +129,31 @@ async function withWholeJson(response: Response): Promise<Response> {
 
 const isRead = (init: RequestInit | undefined) => ['GET', 'HEAD'].includes((init?.method ?? 'GET').toUpperCase());
 
-const sessionsInRequest = new WeakMap<App.Locals, Promise<Response>>();
+const CACHED_GET_PATHS = new Set(['/api/sessions', '/api/onboarding']);
+const INFLIGHT_GET_PATHS = new Set(['/api/projects']);
+const getsInRequest = new WeakMap<App.Locals, Map<string, { shared: boolean; promise: Promise<Response> }>>();
 
 async function fetchWithAuthRetry(event: ApiEvent, path: string, init?: RequestInit, options: FetchOptions = {}): Promise<Response> {
-	const response = await fetchRenewing(event, path, init, options);
-	return isRead(init) ? withWholeJson(response) : response;
+	const read = isRead(init);
+	const method = (init?.method ?? 'GET').toUpperCase();
+	const cleanPath = path.split('?')[0];
+	const startedAt = Date.now();
+	try {
+		const response = await withSlot(event.locals, options.priority ?? 'normal', async () => {
+			const res = await fetchRenewing(event, path, init, options);
+			return read ? withWholeJson(res) : res;
+		});
+		if (read && response.status >= 500) {
+			console.error(`apiFetch ${method} ${cleanPath} failed (${response.status}) after ${Date.now() - startedAt}ms`);
+		}
+		return response;
+	} catch (error) {
+		if (read && !isRedirect(error)) {
+			const reason = error instanceof Error ? error.name || error.message : 'unknown';
+			console.error(`apiFetch ${method} ${cleanPath} failed (${reason}) after ${Date.now() - startedAt}ms`);
+		}
+		throw error;
+	}
 }
 
 async function fetchRenewing(event: ApiEvent, path: string, init: RequestInit | undefined, options: FetchOptions): Promise<Response> {
@@ -131,17 +188,42 @@ async function fetchFile(event: ApiEvent, path: string, init: RequestInit | unde
 export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit, options: FetchOptions = {}): Promise<Response> {
 	if (options.file) return fetchFile(event, path, init, options);
 	const isGet = !init?.method || init.method.toUpperCase() === 'GET';
-	if (isGet && path === '/api/sessions' && !init?.headers && !init?.signal && event.locals) {
-		let pending = sessionsInRequest.get(event.locals);
-		if (!pending) {
-			pending = fetchWithAuthRetry(event, path, init, options).then((res) => {
-				if (!res.ok) sessionsInRequest.delete(event.locals);
-				return res;
-			});
-			sessionsInRequest.set(event.locals, pending);
+	if (!isGet && event.locals) {
+		getsInRequest.get(event.locals)?.clear();
+	}
+	const keepCached = CACHED_GET_PATHS.has(path);
+	const dedupe = keepCached || INFLIGHT_GET_PATHS.has(path);
+	if (isGet && dedupe && !init?.headers && !init?.signal && event.locals) {
+		let cache = getsInRequest.get(event.locals);
+		if (!cache) {
+			cache = new Map();
+			getsInRequest.set(event.locals, cache);
 		}
-		const resolved = await pending;
-		return resolved.clone();
+		const key = `${options.signedOut ?? 'redirect'}:${path}`;
+		let entry = cache.get(key);
+		if (!entry) {
+			const bucket = cache;
+			const created = {
+				shared: false,
+				promise: fetchWithAuthRetry(event, path, init, options).then(
+					(res) => {
+						const cacheable = keepCached && res.ok && Boolean(res.headers.get('content-type')?.includes('json'));
+						if (!cacheable) bucket.delete(key);
+						return res;
+					},
+					(err) => {
+						bucket.delete(key);
+						throw err;
+					},
+				),
+			};
+			bucket.set(key, created);
+			entry = created;
+		} else {
+			entry.shared = true;
+		}
+		const resolved = await entry.promise;
+		return entry.shared || cache.get(key) === entry ? resolved.clone() : resolved;
 	}
 	return fetchWithAuthRetry(event, path, init, options);
 }

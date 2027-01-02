@@ -27,7 +27,7 @@
 	import { setPhoneChrome } from '$lib/ds/shells/phoneChrome';
 	import { PhoneScreen, setPhoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, type LoadingPage } from '$lib/navigation/loading';
+	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, shouldViewTransition, type LoadingPage } from '$lib/navigation/loading';
 	import { sectionOf } from '$lib/navigation/section';
 	import PageLoading from './PageLoading.svelte';
 	import ProjectOpening from './ProjectOpening.svelte';
@@ -152,9 +152,8 @@
 
 	// Moving to another page cross-fades into it where the browser can (reduced motion: at once).
 	onNavigate((navigation) => {
-		const [from, to] = [navigation.from?.url.pathname, navigation.to?.url.pathname];
-		if (inShell && SHELL_PAGES.has(navigation.to?.route.id) && from && to && sectionOf(from) !== sectionOf(to)) return;
-		if (!document.startViewTransition || !opensAnotherPage(navigation.from?.url.pathname ?? '', navigation.to?.url.pathname)) return;
+		const staysInShell = inShell && SHELL_PAGES.has(navigation.to?.route.id);
+		if (!document.startViewTransition || !shouldViewTransition(navigation.from?.url.pathname ?? '', navigation.to?.url.pathname, staysInShell)) return;
 		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		return new Promise((resolve) => {
 			document.startViewTransition(async () => {
