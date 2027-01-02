@@ -186,6 +186,13 @@ impl Respond for Google {
                 ok(json!({ "name": "operations/1", "done": true, "response": {} }))
             }
             _ => {
+                // Google takes a name once, whether it's a value or a secret.
+                for container in body["template"]["containers"].as_array().into_iter().flatten() {
+                    let names: Vec<&str> = container["env"].as_array().into_iter().flatten().filter_map(|e| e["name"].as_str()).collect();
+                    if let Some(twice) = names.iter().enumerate().find_map(|(i, name)| names[..i].contains(name).then_some(name)) {
+                        return ResponseTemplate::new(400).set_body_json(json!({ "error": { "code": 400, "message": format!("template.containers[0].env: Secret environment variable overlaps non secret environment variable: {twice}") } }));
+                    }
+                }
                 cloud.patches.push((service.clone(), body.clone()));
                 if body.get("template").is_some() && cloud.refuses_to_start {
                     let why = "Revision is not ready. Logs: https://console.cloud.google.com/logs?project=nomi-prod";
@@ -934,6 +941,15 @@ async fn deploying_puts_the_app_and_relay_on_the_shared_database(pool: PgPool) {
     assert_eq!(status, "succeeded", "{error:?}");
     assert_eq!(world.call("GET", PRODUCTION_RELAY, None).await.1["state"], "ready");
 
+    {
+        let cloud = world.cloud.lock().unwrap();
+        let (_, sent) = cloud.patches.iter().rev().find(|(_, body)| body["template"]["revision"].is_string()).unwrap();
+        let env = sent["template"]["containers"][0]["env"].as_array().unwrap();
+        let named = |name: &str| env.iter().filter(|e| e["name"] == name).collect::<Vec<_>>();
+        assert_eq!(named("PUBLIC_NOMI_KEY"), [&json!({ "name": "PUBLIC_NOMI_KEY", "value": "anon-production" })], "what every visitor gets is no secret");
+        assert!(named("NOMI_SERVICE_KEY")[0]["valueSource"]["secretKeyRef"].is_object());
+    }
+
     // Like in development, one Relay serves every app, wherever the app itself is hosted.
     let shared = nomi_server::project_relays::stack(&pool, on_relay, "production").await.unwrap().unwrap().url;
     for provider in ["fly", "cloudflare"] {
@@ -1055,6 +1071,10 @@ async fn a_first_version_that_doesnt_work_isnt_left_online(pool: PgPool) {
     assert_eq!((status.as_str(), url), ("failed", None));
     let error = error.unwrap();
     assert!(!error.contains("console.cloud.google.com") && !error.contains("nomi-prod"), "{error}");
+    let failure: Value = sqlx::query_scalar("SELECT failure FROM project_publishes WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1").bind(project).fetch_one(&pool).await.unwrap();
+    assert_eq!(failure["tail"], json!(["Revision is not ready."]), "Google's reason, without the operator's links");
+    assert_eq!(failure["runtime_logs"], json!(["listening", "order saved"]), "what the app printed while it started");
+    assert!(world.cloud.lock().unwrap().log_filters.last().unwrap().contains("revision_name="), "only this version's");
 
     {
         let mut cloud = world.cloud.lock().unwrap();
