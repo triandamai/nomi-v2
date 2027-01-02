@@ -34,6 +34,19 @@ const PATTERNS: [FailureKind, RegExp][] = [
 	['timed_out', /took too long, so I stopped|kelamaan, jadi aku hentikan/i],
 ];
 
+const STRUCTURED_KINDS: Record<string, FailureKind> = {
+	out_of_credits: 'no_credits',
+	bad_key: 'bad_key',
+	rate_limited: 'rate_limited',
+	too_long: 'too_long',
+	no_model: 'no_model',
+	provider_down: 'provider_down',
+	unreachable: 'unreachable',
+	unreadable: 'unreadable',
+	timed_out: 'timed_out',
+	quota_used_up: 'quota',
+};
+
 export function failureKind(text: string): FailureKind {
 	return PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? 'other';
 }
@@ -46,5 +59,6 @@ export function failureOf(message: { content: string; content_blocks: ContentBlo
 	if (blocks.some((block) => block.kind === 'quota_notice')) return { kind: 'quota', text: message.content, retry: false };
 	const failed = blocks.find((block) => block.kind === 'run_failed');
 	if (!failed) return null;
-	return { kind: failureKind(message.content), text: message.content, retry: Boolean((failed as { retry?: unknown }).retry) };
+	const rawKind = typeof failed.failure_kind === 'string' ? STRUCTURED_KINDS[failed.failure_kind] : undefined;
+	return { kind: rawKind ?? failureKind(message.content), text: message.content, retry: Boolean((failed as { retry?: unknown }).retry) };
 }

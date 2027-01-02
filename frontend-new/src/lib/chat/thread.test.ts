@@ -77,6 +77,17 @@ describe('threadEntries', () => {
 		expect(entries.at(-1)).toMatchObject({ type: 'reply', failure: { kind: 'provider_down', retry: true } });
 	});
 
+	it('collapses consecutive error bubbles into one card so one turn never bombs the chat', () => {
+		const user = msg({ sender: 'user', agent_display_name: null, content: 'Lanjutkan dari bagian terakhir' });
+		const err1 = msg({ content: 'Something went wrong talking to the AI provider. Send your message again.', content_blocks: [{ kind: 'run_failed', retry: { target: 'turn', turn_job_id: 't1' } }] });
+		const err2 = msg({ content: 'Something went wrong talking to the AI provider. Send your message again.', content_blocks: [{ kind: 'run_failed', retry: { target: 'turn', turn_job_id: 't2' } }] });
+		const err3 = msg({ content: 'Something went wrong talking to the AI provider. Send your message again.', content_blocks: [{ kind: 'run_failed', retry: { target: 'turn', turn_job_id: 't3' } }] });
+		const entries = threadEntries([user, err1, err2, err3], options);
+		const failures = entries.filter((entry) => entry.type === 'reply' && entry.failure);
+		expect(failures).toHaveLength(1);
+		expect(failures[0]).toMatchObject({ type: 'reply', key: err3.id, message: { id: err3.id } });
+	});
+
 	it('turns a follow-ups card into follow-ups for the reply before it, while they still apply', () => {
 		const user = msg({ sender: 'user', agent_display_name: null });
 		const reply = msg({ content: 'Done.' });

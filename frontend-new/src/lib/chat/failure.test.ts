@@ -59,4 +59,11 @@ describe('failureOf', () => {
 		expect(failureOf(message(null, 'Hello'))).toBeNull();
 		expect(failureOf(message([{ kind: 'reasoning', text: 'x' }]))).toBeNull();
 	});
+
+	it('prefers structured failure_kind on run_failed blocks even when the sentence is generic', () => {
+		expect(failureOf(message([{ kind: 'run_failed', failure_kind: 'rate_limited', retry: { target: 'last_message' } }], EN.other))).toEqual({ kind: 'rate_limited', text: EN.other, retry: true });
+		expect(failureOf(message([{ kind: 'run_failed', failure_kind: 'out_of_credits' }], EN.other))).toEqual({ kind: 'no_credits', text: EN.other, retry: false });
+		expect(failureOf(message([{ kind: 'run_failed', failure_kind: 'provider_down', retry: { target: 'turn', turn_job_id: 't1' } }], EN.other))).toEqual({ kind: 'provider_down', text: EN.other, retry: true });
+		expect(failureOf(message([{ kind: 'run_failed', failure_kind: 'too_long' }], EN.other))).toEqual({ kind: 'too_long', text: EN.other, retry: false });
+	});
 });
