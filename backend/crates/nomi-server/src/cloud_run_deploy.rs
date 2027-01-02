@@ -314,6 +314,15 @@ impl Job {
         }
     }
 
+    /// Notes the step it's at, for the people watching. Not worth stopping a publish over.
+    async fn at(&self, step: &'static str) {
+        let noted = sqlx::query("UPDATE project_publishes SET step = $2 WHERE id = $1 AND status = 'running'").bind(self.publish_id).bind(step).execute(&self.pool).await;
+        match noted {
+            Ok(_) => crate::project_events::publish_step(self.project_id, self.publish_id, step),
+            Err(e) => tracing::warn!(error = %e, publish_id = %self.publish_id, step, "couldn't note the step a publish is at"),
+        }
+    }
+
     async fn still_wanted(&self) -> bool {
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM project_publishes WHERE id = $1 AND status = 'running')")
             .bind(self.publish_id)
@@ -325,7 +334,9 @@ impl Job {
     async fn run(&self) -> Result<Option<Live>, Stopped> {
         let client = CloudRunClient::new(&self.http, &self.config);
         // First, so Google knows the app may read its secrets by the time it starts.
+        self.at("cloud_run_identity").await;
         let identity = client.ensure_identity(&identity_id(self.project_id), &self.project_name).await.map_err(Stopped::google("cloud_run_identity"))?;
+        self.at("cloud_run_secrets").await;
         let secrets = self.secrets(&client, &identity).await?;
 
         let build = BuildRequest {
@@ -335,10 +346,12 @@ impl Job {
             public_env: self.public_env.clone(),
             timeout: Duration::from_secs(self.settings.timeout_secs),
         };
+        self.at("build").await;
         let artifact = self.runner.build_node_project(&build).await.map_err(|e| {
             let (why, failure) = build_failure(self.publish_id, e);
             Stopped { step: "build", why, failure: Some(failure) }
         })?;
+        self.at("image").await;
         let pushed = self.push(&artifact).await?;
         let image = nomi_cloudrun::image_path(&self.config.image_repository, &pushed.reference)
             .ok_or_else(|| Stopped::at("image")("the registry didn't say which image it kept".into()))?;
@@ -355,6 +368,7 @@ impl Job {
             "base_digest": pushed.base_digest,
         } });
         if let Some(database) = &self.database {
+            self.at("migrations").await;
             let ran = app_database::migrate(&database.direct_url, &self.files).await.map_err(|e| Stopped::at("migrations")(e.to_string()))?;
             details["database"] = json!({ "migrations_run": ran });
             if ran > 0 {
@@ -363,6 +377,7 @@ impl Job {
             }
         }
 
+        self.at("cloud_run_deploy").await;
         let before = client.service(&self.service).await.map_err(Stopped::google("cloud_run_deploy"))?;
         // An app that's offline has no visitors to keep.
         let serving = before.as_ref().filter(|s| s.status() != "stopped").and_then(Service::serving_revision).filter(|r| *r != self.revision);
@@ -400,6 +415,7 @@ impl Job {
         if !self.still_wanted().await {
             return Ok(None);
         }
+        self.at("cloud_run_check").await;
         let service = go_live(&client, &self.service, &self.revision, serving).await.map_err(Stopped::at("cloud_run_check"))?;
         let url = address(&self.pool, &self.http, Some(&self.settings_key), &self.service, &service.uri).await;
         details["cloud_run"] = json!({ "service": self.service, "revision": self.revision, "region": self.config.region, "secrets": bound });

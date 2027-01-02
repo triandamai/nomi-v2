@@ -14,6 +14,7 @@ const PANELS = {
 	memory: () => import('./MemoryPanel.svelte'),
 	usage: () => import('./MonitorUsagePanel.svelte'),
 	database: () => import('../DatabaseStudio.svelte'),
+	hosting: () => import('./HostingPanel.svelte'),
 	settings: () => import('./AppMoreSettingsPanel.svelte'),
 	people: () => import('./TeamSettingsPanel.svelte'),
 	environment: () => import('./SecretsPanel.svelte'),

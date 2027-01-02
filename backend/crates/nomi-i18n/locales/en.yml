@@ -273,6 +273,14 @@ deploy:
   phase_configure: "setting it up"
   phase_deploy: "starting the app"
   phase_finalize: "finishing"
+  chat_failed_while: "Publishing to %{env} failed while %{doing}: %{message}"
+  step_preparing: "preparing the database"
+  step_cloud_run_identity: "setting up access"
+  step_cloud_run_secrets: "connecting your secrets"
+  step_image: "packing the app"
+  step_migrations: "updating the database"
+  step_cloud_run_deploy: "starting the app"
+  step_cloud_run_check: "checking that it opens"
 
 project:
   transferred_title: "%{name} was moved to %{org}"

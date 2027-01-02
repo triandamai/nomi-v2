@@ -17,8 +17,9 @@
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import OpsPanel from '$lib/ui/blocks/OpsPanel.svelte';
-	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import { failedStep, type PublishData } from '$lib/projects/publishSteps';
+	import PublishProgress from '../components/PublishProgress.svelte';
 	import { sanitizeUiError } from './plainError';
 
 	export type DeploymentsPanelProps = {
@@ -32,6 +33,7 @@
 		unreachable?: boolean;
 		error?: string | null;
 		running?: RunningPublish | null;
+		publishData?: PublishData;
 		cancelling?: boolean;
 		failure?: FailedPublish | null;
 		rollingBackId?: string | null;
@@ -55,6 +57,7 @@
 		unreachable = false,
 		error = null,
 		running = null,
+		publishData = 'relay',
 		cancelling = false,
 		failure = null,
 		rollingBackId = null,
@@ -168,15 +171,7 @@
 		{#if running}
 			{@const stoppable = running.id}
 			<div class="dp-running-card">
-				<ProgressBlock
-					kind="task"
-					agent="koda"
-					title={m.deploy_number({ number: running.version })}
-					detail={stoppable ? m.projects_deploy_sheet_time() : m.publish_preparing()}
-					status="running"
-					statusLabel={m.deploy_state_running()}
-					eta={running.elapsed || undefined}
-				/>
+				<PublishProgress title={m.deploy_number({ number: running.version })} elapsed={running.elapsed} step={running.step} preparing={!stoppable} data={publishData} />
 				{#if canAdmin && onStopPublish && stoppable}
 					<div class="dp-card-foot" data-count="1">
 						<Button
@@ -197,7 +192,7 @@
 			{@const failMsg = sanitizeUiError(failure.message, m.deploy_failed_body())}
 			{@const failMeta = [
 				failure.number > 0 ? m.projects_deploy({ number: failure.number }) : null,
-				m.pb_failed_step({ step: failure.step }),
+				m.pb_failed_step({ step: failedStep(failure.step) }),
 				failure.elapsed,
 			]
 				.filter(Boolean)
@@ -214,8 +209,8 @@
 					</div>
 					<p class="dp-fail-explain">
 						{failure.live
-							? m.pb_failed_said_live({ step: failure.step, number: failure.live })
-							: m.pb_failed_first({ step: failure.step })}
+							? m.pb_failed_said_live({ step: failedStep(failure.step), number: failure.live })
+							: m.pb_failed_first({ step: failedStep(failure.step) })}
 					</p>
 					<p class="dp-fail-msg">{failMsg}</p>
 					{#if failMeta}

@@ -31,6 +31,7 @@
 		ListChecks,
 		Mail,
 		MessageSquare,
+		Network,
 		Palette,
 		PanelLeftClose,
 		PanelLeftOpen,
@@ -118,6 +119,7 @@
 	} from './components/TurnQueueTray.svelte';
 	import type FilesMediaPanel from './panels/FilesMediaPanel.svelte';
 	import type SkillsPanel from './panels/SkillsPanel.svelte';
+	import { failedStep, type PublishData } from '$lib/projects/publishSteps';
 	import LazyPanel from './panels/LazyPanel.svelte';
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
@@ -378,6 +380,7 @@
 			next === 'memory' ||
 			next === 'usage' ||
 			next === 'database' ||
+			next === 'hosting' ||
 			next === 'settings' ||
 			next === 'people' ||
 			next === 'environment';
@@ -671,6 +674,8 @@
 		publishGoingOn(ws.deploy, ws.nextNumber, ws.button.state === 'publishing' ? ws.button.elapsed : ''),
 	);
 
+	const publishData = $derived<PublishData>(ws.project.backend === 'relay' ? 'relay' : ws.deploy?.database === 'postgres' ? 'own' : 'none');
+
 	const workspaceRole = $derived<'admin' | 'member' | 'viewer' | null>(
 		ws.role === 'admin' || ws.role === 'member' || ws.role === 'viewer' ? ws.role : null,
 	);
@@ -700,6 +705,7 @@
 		skills: m.ws_tool_skills(),
 		memory: m.ws_tool_memory(),
 		database: m.workspace_database(),
+		hosting: m.workspace_hosting(),
 		deployments: m.workspace_deployments(),
 		issues: m.workspace_issues(),
 		environment: 'Secrets',
@@ -728,6 +734,7 @@
 		...(data.database
 			? [{ id: 'database' as ToolSheet, label: toolNames.database, icon: Database, count: 0 }]
 			: []),
+		{ id: 'hosting' as ToolSheet, label: toolNames.hosting, icon: Network, count: 0 },
 		{ id: 'deployments' as ToolSheet, label: toolNames.deployments, icon: History, count: ws.rows.length },
 		{ id: 'issues' as ToolSheet, label: toolNames.issues, icon: SquareKanban, count: 0 },
 		...(ws.secrets
@@ -1359,7 +1366,7 @@
 			{#if failure}
 				{@const failMeta = [
 					failure.number > 0 ? m.projects_deploy({ number: failure.number }) : null,
-					m.pb_failed_step({ step: failure.step }),
+					m.pb_failed_step({ step: failedStep(failure.step) }),
 					failure.elapsed,
 				]
 					.filter(Boolean)
@@ -1367,8 +1374,8 @@
 				<div class="ws-fail-wrap">
 					<p class="ws-fail-lead">
 						{failure.live
-							? m.pb_failed_said_live({ step: failure.step, number: failure.live })
-							: m.pb_failed_first({ step: failure.step })}
+							? m.pb_failed_said_live({ step: failedStep(failure.step), number: failure.live })
+							: m.pb_failed_first({ step: failedStep(failure.step) })}
 					</p>
 					<div class="ws-fail-card" role="alert">
 						<div class="ws-fail-body">
@@ -1377,7 +1384,7 @@
 									<Icon icon={AlertTriangle} size={15} />
 								</span>
 								<strong class="ws-fail-title">{m.pb_build_failed()}</strong>
-								<Badge tone="danger">{failure.step}</Badge>
+								<Badge tone="danger">{failedStep(failure.step)}</Badge>
 							</div>
 							{#if failure.message}
 								<p class="ws-fail-reason">{sanitizeUiError(failure.message, m.deploy_failed_body())}</p>
@@ -2177,6 +2184,10 @@
 										<span>{m.workspace_database()}</span>
 									</button>
 								{/if}
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('hosting')}>
+									<Icon icon={Network} size={16} />
+									<span>{m.workspace_hosting()}</span>
+								</button>
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('deployments')}>
 									<Icon icon={History} size={16} />
 									<span>{m.workspace_deployments()}</span>
@@ -2268,6 +2279,7 @@
 						nextNumber={ws.nextNumber}
 						role={ws.role}
 						running={runningPublish}
+						publishData={publishData}
 						cancelling={ws.cancellingPublish}
 						{failure}
 						rollingBackId={ws.rollingBack ?? null}
@@ -2726,6 +2738,28 @@
 			{#if ws.canRead && ws.dbSection === 'tables' && ws.database && !('error' in ws.database) && ws.database.tables.length}
 				<p class="ws-m-note">{m.pb_db_note()}</p>
 			{/if}
+		</Dialog>
+
+		<Dialog
+			open={mobileSheet === 'hosting'}
+			plain
+			title={m.workspace_hosting()}
+			onclose={() => closeMobileSheet('hosting')}
+		>
+			<LazyPanel name="hosting">
+				{#snippet children(HostingPanel)}
+					<HostingPanel
+						map={ws.hosting?.map ?? null}
+						loading={!ws.hosting && !ws.hostingFailed}
+						failed={ws.hostingFailed}
+						onPublish={ws.role === 'admin' && !runningPublish && (ws.deploy?.available ?? false) ? () => {
+							shutMobileSheet();
+							ws.confirming = true;
+						} : undefined}
+						onRetry={() => void ws.loadHosting()}
+					/>
+				{/snippet}
+			</LazyPanel>
 		</Dialog>
 
 		<Dialog
@@ -3946,6 +3980,7 @@
 														nextNumber={ws.nextNumber}
 														role={ws.role}
 														running={runningPublish}
+						publishData={publishData}
 														cancelling={ws.cancellingPublish}
 														{failure}
 														rollingBackId={ws.rollingBack ?? null}
@@ -4267,6 +4302,18 @@
 													/>
 												{/snippet}
 											</LazyPanel>
+										{:else if ws.sheet === 'hosting'}
+											<LazyPanel name="hosting">
+												{#snippet children(HostingPanel)}
+													<HostingPanel
+														map={ws.hosting?.map ?? null}
+														loading={!ws.hosting && !ws.hostingFailed}
+														failed={ws.hostingFailed}
+														onPublish={ws.role === 'admin' && !runningPublish && (ws.deploy?.available ?? false) ? () => (ws.confirming = true) : undefined}
+														onRetry={() => void ws.loadHosting()}
+													/>
+												{/snippet}
+											</LazyPanel>
 										{:else if ws.sheet === 'settings'}
 											<LazyPanel name="settings">
 												{#snippet children(AppMoreSettingsPanel)}
@@ -4572,7 +4619,8 @@
 		lastFailed={ws.button.state === 'failed'}
 		load={ws.checkBeforePublish}
 		publish={ws.startPublish}
-		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed, preparing: ws.button.preparing } : null}
+		running={ws.button.state === 'publishing' ? { elapsed: ws.button.elapsed, preparing: ws.button.preparing, step: runningPublish?.step } : null}
+		data={publishData}
 		stopping={ws.cancellingPublish}
 		onstop={() => void ws.cancelPublish()}
 		language={getLocale()}

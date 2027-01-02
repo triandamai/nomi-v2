@@ -1812,6 +1812,10 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::project_relay::run_query),
         )
         .route(
+            "/api/projects/:id/hosting",
+            get(crate::routes::project_hosting::map),
+        )
+        .route(
             "/api/projects/:id/relay/retry",
             post(crate::routes::project_relay::retry),
         )

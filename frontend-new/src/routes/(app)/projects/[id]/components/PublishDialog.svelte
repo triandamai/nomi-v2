@@ -4,11 +4,12 @@
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { withTable, type CheckItem, type DataTable, type PublishAnswer, type PublishCheck } from '$lib/projects/publishCheck';
-	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
+	import type { PublishData } from '$lib/projects/publishSteps';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Checkbox from '$lib/ui/primitives/Checkbox.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import PublishProgress from './PublishProgress.svelte';
 	import { sanitizeUiError } from '../panels/plainError';
 
 	type Props = {
@@ -19,13 +20,14 @@
 		lastFailed: boolean;
 		load: () => Promise<PublishCheck | null>;
 		publish: (tables: string[]) => Promise<PublishAnswer>;
-		running: { elapsed: string; preparing?: boolean } | null;
+		running: { elapsed: string; preparing?: boolean; step?: string } | null;
+		data?: PublishData;
 		stopping: boolean;
 		onstop: () => void;
 		language: string;
 		onclose: () => void;
 	};
-	let { open = $bindable(false), name, address, newAddress, lastFailed, load, publish, running, stopping, onstop, language, onclose }: Props = $props();
+	let { open = $bindable(false), name, address, newAddress, lastFailed, load, publish, running, data = 'relay', stopping, onstop, language, onclose }: Props = $props();
 
 	const SAFE: Record<CheckItem['id'], () => string> = {
 		tables_locked: () => m.publish_check_tables(),
@@ -80,7 +82,7 @@
 
 <Dialog bind:open title={m.publish_title({ name })} subtitle={address ? m.publish_again_note() : m.publish_first_note()} size="md" {onclose}>
 	{#if running}
-		<ProgressBlock kind="task" agent="koda" title={m.publish_running()} detail={running.preparing ? m.publish_preparing() : m.projects_deploy_sheet_time()} status="running" statusLabel={m.deploy_state_running()} eta={running.elapsed} />
+		<PublishProgress title={m.publish_running()} elapsed={running.elapsed} step={running.step} preparing={running.preparing} {data} />
 	{:else if step === 'fixing'}
 		<p class="pd-text" role="status">{m.publish_fixing()}</p>
 	{:else}

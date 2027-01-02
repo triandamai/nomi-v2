@@ -439,15 +439,23 @@ async fn publish_failure(pool: &PgPool, client: &Shipyard<'_>, project_id: Uuid,
     Some(PublishFailure { service, deployment_id, step: found.step, phase: found.phase, message: found.message, tail: found.tail, runtime_logs })
 }
 
+/// The steps with words of their own. Shipyard's and Fly's are told by their phase and name.
+const NOMIS_OWN_STEPS: [&str; 7] = ["preparing", "cloud_run_identity", "cloud_run_secrets", "image", "migrations", "cloud_run_deploy", "cloud_run_check"];
+
 /// What the project's chat says about a failed publish: where it broke and the end of the log,
 /// in the project owner's language. It's an ordinary message, so the crew reads it.
 pub fn failure_chat_text(locale: nomi_i18n::Locale, environment: &str, why: &str, failure: Option<&PublishFailure>) -> String {
     let Some(failure) = failure else {
         return locale.tf("deploy.chat_failed_plain", &[("env", environment), ("message", why)]);
     };
-    let phase = locale.t(&format!("deploy.phase_{}", failure.phase));
     let message = if failure.message.is_empty() { why } else { &failure.message };
-    let mut text = locale.tf("deploy.chat_failed", &[("env", environment), ("phase", &phase), ("step", &failure.step), ("message", message)]);
+    let mut text = if NOMIS_OWN_STEPS.contains(&failure.step.as_str()) {
+        let doing = locale.t(&format!("deploy.step_{}", failure.step));
+        locale.tf("deploy.chat_failed_while", &[("env", environment), ("doing", &doing), ("message", message)])
+    } else {
+        let phase = locale.t(&format!("deploy.phase_{}", failure.phase));
+        locale.tf("deploy.chat_failed", &[("env", environment), ("phase", &phase), ("step", &failure.step), ("message", message)])
+    };
     let quote = |title: String, lines: &[String]| {
         let shown = &lines[lines.len().saturating_sub(FAILURE_LOG_LINES_IN_CHAT)..];
         format!("\n\n{title}\n\n```\n{}\n```", shown.join("\n"))
@@ -990,6 +998,12 @@ mod tests {
             failure_chat_text(nomi_i18n::Locale::En, "staging", "missing secret STRIPE_KEY", None),
             "Publishing to staging failed: missing secret STRIPE_KEY"
         );
+        for (step, phase) in [("cloud_run_identity", "setting up access"), ("cloud_run_secrets", "connecting your secrets"), ("image", "packing the app"), ("migrations", "updating the database"), ("cloud_run_deploy", "starting the app"), ("cloud_run_check", "checking that it opens"), ("preparing", "preparing the database")] {
+            let failure = PublishFailure { step: step.into(), phase: "deploy".into(), message: "no room".into(), ..failure.clone() };
+            let text = failure_chat_text(nomi_i18n::Locale::En, "production", "no room", Some(&failure));
+            assert!(text.starts_with(&format!("Publishing to production failed while {phase}: no room")), "{text}");
+            assert!(!text.contains(&format!("`{step}`")), "{text}");
+        }
     }
     use super::*;
 

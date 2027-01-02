@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "BUILD-07",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2027-01-01T19:07:31.514Z",
+  "capturedAt": "2027-01-02T14:39:32.686Z",
   "sections": [
     {
       "id": "build-07-main",
@@ -13,7 +13,11 @@
         "build-07-preparing",
         "build-07-preparing-mobile",
         "build-07-unreachable",
-        "build-07-loading-mobile"
+        "build-07-loading-mobile",
+        "build-07-steps",
+        "build-07-steps-mobile",
+        "build-07-hosting",
+        "build-07-hosting-mobile"
       ]
     }
   ],
@@ -119,6 +123,74 @@
         "dark": "docs/ux/flows/captures/BUILD-07/publish-loading-mobile-dark.webp",
         "light": "docs/ux/flows/captures/BUILD-07/publish-loading-mobile-light.webp"
       }
+    },
+    {
+      "id": "build-07-steps",
+      "name": "7 · Publishing, step by step",
+      "x": 2840,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "loading",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Each step in plain words, with the one it is at.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-steps-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-steps-light.webp"
+      }
+    },
+    {
+      "id": "build-07-steps-mobile",
+      "name": "8 · Steps on a phone",
+      "x": 4260,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "loading",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "The same steps in the Deployments sheet.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-steps-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-steps-mobile-light.webp"
+      }
+    },
+    {
+      "id": "build-07-hosting",
+      "name": "9 · Hosting map",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "The app with its domain, its Relay and the functions, each with region and address.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/panel-hosting-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/panel-hosting-light.webp"
+      }
+    },
+    {
+      "id": "build-07-hosting-mobile",
+      "name": "10 · Hosting on a phone",
+      "x": 4260,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "populated",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "The same map from top to bottom.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/panel-hosting-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/panel-hosting-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -139,6 +211,15 @@
       "toSide": "top",
       "label": "Publish",
       "kind": "happy"
+    },
+    {
+      "id": "build-07-e4",
+      "fromFrameId": "build-07-deployments",
+      "toFrameId": "build-07-hosting",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "See where it runs",
+      "kind": "branch"
     },
     {
       "id": "build-07-e3",
