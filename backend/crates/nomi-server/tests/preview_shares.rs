@@ -466,6 +466,29 @@ async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_link_opens_when_a_proxy_rewrites_the_forwarded_host(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    apps_live_at(&pool, shop.owner.id, "apps.test").await;
+    let share = shop.share().await;
+    let opened = host(&share);
+    let nomi = json!({ "url": "https://api.nomi.test/" });
+    let key = nomi_server::share_door::router_key(&nomi_test_support::TEST_SETTINGS_KEY);
+    let rewritten = ("x-forwarded-host", "api.nomi.test");
+
+    let (status, _, page) = shop.knock(&nomi, "GET", "/", &[rewritten, ("x-nomi-opened", &opened), ("x-nomi-router", &key)], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.starts_with(PAGE), "{page}");
+    let passed_on = shop.running.received_requests().await.unwrap();
+    assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-opened"), "what the router says never reaches an app");
+
+    for headers in [vec![rewritten, ("x-nomi-opened", opened.as_str())], vec![rewritten, ("x-nomi-opened", opened.as_str()), ("x-nomi-router", "guess")]] {
+        let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
+        assert!(!page.contains("Kasir Kopi Senja"), "only Nomi's router may say which link was opened: {page}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_cold_shared_app_that_returns_502_triggers_urgent_liveness(pool: PgPool) {
     let _turn = GLOBALS.lock().await;
     let shop = Shop::open(pool.clone()).await;
