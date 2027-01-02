@@ -41,3 +41,7 @@ eval/results/
 .sora-lab/references/
 .sora-lab/verifications/
 tools/sora-labs-mac/.build/
+
+# App signing keys
+*.jks
+*.keystore

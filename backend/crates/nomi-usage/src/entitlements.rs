@@ -26,6 +26,8 @@ pub struct Entitlements {
     pub sandbox_size: Option<String>,
     pub all_models: bool,
     pub model_ids: Vec<Uuid>,
+    /// What their chats run on when the plan has a model of its own for that.
+    pub chat_model_id: Option<Uuid>,
     pub plan_name: String,
 }
 
@@ -41,6 +43,7 @@ impl Entitlements {
             sandbox_size: plan.sandbox_size.clone(),
             all_models: plan.all_models,
             model_ids: plan.model_ids.clone(),
+            chat_model_id: plan.models.chat,
             plan_name: plan.name.clone(),
         }
     }
@@ -266,7 +269,7 @@ pub async fn check_custom_domain(pool: &PgPool, user_id: Uuid) -> Check {
 /// Whether one of Nomi's admin-listed models is in the plan. Models run with the person's own
 /// key never come here.
 pub fn model_allowed(entitlements: &Entitlements, model_id: Uuid) -> bool {
-    entitlements.all_models || entitlements.model_ids.contains(&model_id)
+    entitlements.all_models || entitlements.model_ids.contains(&model_id) || entitlements.chat_model_id == Some(model_id)
 }
 
 #[cfg(test)]

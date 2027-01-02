@@ -228,11 +228,8 @@ async fn build_llm_provider(
     let reader_for = |role: ModelRole| {
         let http_client = http_client.clone();
         async move {
-            let model = settings::llm_models::get_admin_model_for_role(pool, role)
+            let model = model_for_job(pool, billing_user_id, role)
                 .await
-                .map_err(|e| tracing::error!(error = %e, ?role, "failed to load the model for a role"))
-                .ok()
-                .flatten()
                 .filter(|model| Some(model.id) != primary_admin_id)?;
             let support = media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref());
             let (id, label, connection) = (model.id, model.label.clone(), admin_connection(&model));
@@ -321,9 +318,9 @@ pub async fn can_open_for_user(pool: &PgPool, user_id: uuid::Uuid, settings_key:
     if support.allows(media_type) {
         return true;
     }
-    match settings::llm_models::get_admin_model_for_role(pool, ModelRole::Files).await {
-        Ok(Some(model)) => media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref()).allows(media_type),
-        _ => false,
+    match model_for_job(pool, user_id, ModelRole::Files).await {
+        Some(model) => media_support_for(&model.provider, &model.model_id, model.media_inputs.as_deref()).allows(media_type),
+        None => false,
     }
 }
 
@@ -454,6 +451,53 @@ pub(crate) async fn admin_model_config(pool: &PgPool, settings_key: &[u8; 32], m
     }
 }
 
+/// The models the plan of `payer` runs each kind of work on. None of its own when it can't be read.
+async fn plan_models(pool: &PgPool, payer: uuid::Uuid) -> nomi_usage::plans::PlanModels {
+    match nomi_usage::plans::subscription_for(pool, payer).await {
+        Ok(subscription) => subscription.plan.models,
+        Err(e) => {
+            tracing::error!(%payer, error = %e, "failed to load the plan's models");
+            Default::default()
+        }
+    }
+}
+
+async fn switched_on(pool: &PgPool, id: Option<uuid::Uuid>) -> Option<settings::llm_models::AdminLlmModel> {
+    settings::llm_models::get_admin_llm_model(pool, id?)
+        .await
+        .map_err(|e| tracing::error!(error = %e, "failed to load a plan's model"))
+        .ok()
+        .flatten()
+        .filter(|model| model.enabled)
+}
+
+/// What chats run on for someone who picked nothing: their plan's model, else everyone's default.
+pub(crate) async fn default_model_for(pool: &PgPool, payer: uuid::Uuid) -> Result<Option<settings::llm_models::AdminLlmModel>, sqlx::Error> {
+    match switched_on(pool, plan_models(pool, payer).await.chat).await {
+        Some(model) => Ok(Some(model)),
+        None => settings::llm_models::get_default_admin_llm_model(pool).await,
+    }
+}
+
+/// The model that does this job for work `payer` pays for: their plan's, else everyone's.
+pub(crate) async fn model_for_job(pool: &PgPool, payer: uuid::Uuid, role: ModelRole) -> Option<settings::llm_models::AdminLlmModel> {
+    let plan = plan_models(pool, payer).await;
+    let own = match role {
+        ModelRole::Files => plan.files,
+        ModelRole::Coding => plan.coding,
+        ModelRole::Design => plan.design,
+        ModelRole::DesignPictures => plan.design_pictures,
+    };
+    match switched_on(pool, own).await {
+        Some(model) => Some(model),
+        None => settings::llm_models::get_admin_model_for_role(pool, role)
+            .await
+            .map_err(|e| tracing::error!(error = %e, ?role, "failed to load the model for a role"))
+            .ok()
+            .flatten(),
+    }
+}
+
 /// Whether the person's plan includes this one of Nomi's models. A lookup that fails locks
 /// nothing, so a database hiccup never takes a model away.
 async fn plan_allows(pool: &PgPool, user_id: uuid::Uuid, model_id: uuid::Uuid) -> bool {
@@ -521,19 +565,19 @@ async fn resolve_regular_with_billing(
         }
     }
     if purpose == ModelPurpose::Coding {
-        if let Some(resolved) = resolve_coding_model(pool, user_id, settings_key).await {
+        if let Some(resolved) = resolve_coding_model(pool, user_id, billing_user_id, settings_key).await {
             return resolved;
         }
     }
     if purpose == ModelPurpose::Design {
-        if let Some(resolved) = resolve_design_model(pool, user_id, settings_key).await {
+        if let Some(resolved) = resolve_design_model(pool, user_id, billing_user_id, settings_key).await {
             return resolved;
         }
     }
     if purpose == ModelPurpose::Memory {
-        return resolve_model(pool, user_id, settings_key, false).await;
+        return resolve_model(pool, user_id, billing_user_id, settings_key, false).await;
     }
-    resolve_llm_model_with_media(pool, user_id, settings_key).await
+    resolve_model(pool, user_id, billing_user_id, settings_key, true).await
 }
 
 /// The model a person's work for `purpose` runs on.
@@ -612,7 +656,7 @@ pub async fn resolve_llm_model(pool: &PgPool, user_id: uuid::Uuid, settings_key:
 /// The model Koda builds with for this person, when it isn't simply their chat model: the one
 /// of Nomi's models they picked for coding, else the coding model an admin picked. `None` means
 /// use their chat model.
-async fn resolve_coding_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32]) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
+async fn resolve_coding_model(pool: &PgPool, user_id: uuid::Uuid, payer: uuid::Uuid, settings_key: &[u8; 32]) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
     use settings::llm_models::CodingChoice;
     let choice = settings::llm_models::get_user_coding_choice(pool, user_id).await.unwrap_or_else(|e| {
         tracing::error!(error = %e, %user_id, "failed to load the coding model choice");
@@ -630,7 +674,7 @@ async fn resolve_coding_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
     // Their pick was deleted, or they left it to Nomi: the admin's coding model.
     let model = match picked {
         Some(model) => model,
-        None => settings::llm_models::get_admin_model_for_role(pool, ModelRole::Coding).await.ok().flatten()?,
+        None => model_for_job(pool, payer, ModelRole::Coding).await?,
     };
     resolved_admin_model(pool, settings_key, model).await
 }
@@ -647,14 +691,14 @@ async fn resolved_admin_model(
     Some((config, tag, support))
 }
 
-async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32]) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
+async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, payer: uuid::Uuid, settings_key: &[u8; 32]) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
     use nomi_llm::catalog::{sora_model_tier, sora_routing_priority, SoraModelTier};
 
-    let (current, current_tag, _) = resolve_llm_model_with_media(pool, user_id, settings_key).await;
+    let (current, current_tag, _) = resolve_model(pool, user_id, payer, settings_key, true).await;
     if current_tag.own_key {
         return None;
     }
-    if let Some(model) = settings::llm_models::get_admin_model_for_role(pool, ModelRole::Design).await.ok().flatten() {
+    if let Some(model) = model_for_job(pool, payer, ModelRole::Design).await {
         if let Some(resolved) = resolved_admin_model(pool, settings_key, model).await {
             return Some(resolved);
         }
@@ -691,11 +735,12 @@ async fn resolve_design_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: 
 
 /// [`resolve_llm_model`], plus what that model can open besides text.
 async fn resolve_llm_model_with_media(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32]) -> (ModelConfig, ModelTag, MediaSupport) {
-    resolve_model(pool, user_id, settings_key, true).await
+    resolve_model(pool, user_id, user_id, settings_key, true).await
 }
 
-/// The person's model; with `own_allowed` off, always one of Nomi's.
-async fn resolve_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 32], own_allowed: bool) -> (ModelConfig, ModelTag, MediaSupport) {
+/// The person's model, on the plan of whoever pays for the work; with `own_allowed` off, always one
+/// of Nomi's.
+async fn resolve_model(pool: &PgPool, user_id: uuid::Uuid, payer: uuid::Uuid, settings_key: &[u8; 32], own_allowed: bool) -> (ModelConfig, ModelTag, MediaSupport) {
     let selection = settings::llm_models::get_user_llm_selection(pool, user_id)
         .await
         .expect("failed to query user_llm_selections");
@@ -728,7 +773,7 @@ async fn resolve_model(pool: &PgPool, user_id: uuid::Uuid, settings_key: &[u8; 3
         // Their own key couldn't be used (unreadable, or the connection is gone): the default below.
     }
 
-    if let Some(default_model) = settings::llm_models::get_default_admin_llm_model(pool)
+    if let Some(default_model) = default_model_for(pool, payer)
         .await
         .expect("failed to query admin_llm_models")
     {

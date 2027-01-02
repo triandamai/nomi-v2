@@ -191,3 +191,13 @@ fn the_reference_site_needs_an_address_and_a_key() {
     assert!(given("", "key").is_none());
     assert!(ReferenceSite::from_settings(None, None).is_none());
 }
+
+#[test]
+fn the_library_is_found_from_its_site_or_its_full_address() {
+    for address in ["https://refs.test", "https://refs.test/", "https://refs.test/api/mcp", "https://refs.test/api/mcp/"] {
+        let site = ReferenceSite::from_settings(Some(address.to_string()), Some("key".to_string())).unwrap();
+        assert_eq!(site.url, "https://refs.test/api/mcp", "{address}");
+        assert_eq!(site.notes_url(), "https://refs.test/api/notes", "{address}");
+        assert_eq!(site.picture_url("a1"), "https://refs.test/api/pictures/a1", "{address}");
+    }
+}

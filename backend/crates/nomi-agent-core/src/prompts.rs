@@ -520,6 +520,7 @@ pub const APP_DATABASE_BY_HAND: &str = "Nomi's own database can't be used for th
 pub const DESIGNS_TO_LEARN_FROM: &str = "Real designs of apps like this one. They are examples, not a part of this app: never copy a name, a logo, a text \
      or a picture from them. What the person asked for wins over every design. When you call build_ready, say in learned_from which one you took the look from.";
 pub const DESIGN_PICTURES_FOLLOW: &str = "Their pictures follow, in this order: {letters}.";
+pub const DESIGNS_ARE_IN_HAND: &str = "You already have the designs for this app, picked from this library when you named it. Build the first version from them. You can search again once it is ready.";
 pub const DESIGN_NEEDS_OWN_PICTURES: &str = "This app has no pictures of its own yet. make_pictures can make them.";
 pub const DESIGNS_FOR_THE_LAYOUT_ONLY: &str = "This workspace has its own logo and colours, so take only the layout from these designs. Colours and type come from the workspace's own brand.";
 pub const DESIGN_THE_APP_KEEPS: &str = "The look of this app was built from the design below. Every new screen keeps that look: the same colours, type, corners and spacing that are in the code now. Use it only for how a new screen is laid out, and don't redo a screen that is there because of it.";
@@ -761,6 +762,15 @@ pub const MAKE_PICTURES_DESCRIPTION: &str = "Make real pictures for the app: up 
      shown as real, a certificate, or a price or any words inside a picture. To change one, give its path in change.";
 
 pub const PICTURE_RULES: &str = "A real photograph. No text, letters, logos, watermarks, borders or collage.";
+
+pub const CUT_OUT_RULES: &str = "Whatever was said about the surroundings: show only the one subject, whole and uncut with a little room on every side, in front of \
+     one perfectly flat, even, pure green (#00FF00) background. No floor, wall, shadow, gradient or second object, and no green light on the subject. \
+     If the subject itself is green, the background is pure magenta (#FF00FF) instead.";
+
+pub const CUT_OUT_HAS_A_GROUND: &str = "its background couldn't be taken away";
+
+pub const CUT_OUT_OPTION: &str = "True for one object, product or dish that stands free on the page, without its background: on a field of colour, in front of a light, or \
+     between large words. It comes back whole, fills its shape and stands on the lower edge of it";
 
 pub const PICTURE_IN_SIMPLE_WORDS: &str = "A calm, simple photograph of: {alt}. No people, text, letters or logos.";
 

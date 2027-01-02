@@ -8,6 +8,8 @@ const MOST_JUMBF_IN_A_SEGMENT: usize = 65_000;
 
 const JPEG_START: &[u8] = &[0xFF, 0xD8];
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
+const AI_NOTE: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>"#;
+
 const JFIF: u8 = 0xE0;
 const XMP: u8 = 0xE1;
 const JUMBF: u8 = 0xEB;
@@ -24,6 +26,10 @@ pub(crate) fn put_on(mut jpeg: Vec<u8>, label: Vec<u8>) -> Vec<u8> {
     let after_header = JPEG_START.len() + header;
     jpeg.splice(after_header..after_header, label);
     jpeg
+}
+
+pub(crate) fn note_of(original: &[u8]) -> Option<&'static str> {
+    (!label_of(original).is_empty()).then_some(AI_NOTE)
 }
 
 fn label_of_jpeg(jpeg: &[u8]) -> Vec<u8> {
@@ -80,7 +86,7 @@ mod tests {
 
     use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 
-    use crate::{extract, light_jpeg, small_jpeg, sniff};
+    use crate::{cut_out, extract, light_jpeg, small_jpeg, sniff};
 
     const AI: &str = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia";
     const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
@@ -118,6 +124,25 @@ mod tests {
         }
         png.extend(&plain[AFTER_HEADER..]);
         png
+    }
+
+    #[test]
+    fn a_cut_out_still_says_that_ai_made_it() {
+        let note = [b"XML:com.adobe.xmp\0\0\0\0\0", AI.as_bytes()].concat();
+        let on_green = |chunks: &[(&[u8; 4], Vec<u8>)]| {
+            let mut plain = Vec::new();
+            let box_on_green = RgbImage::from_fn(90, 60, |x, y| if (20..70).contains(&x) && (10..50).contains(&y) { Rgb([30, 30, 32]) } else { Rgb([0, 250, 20]) });
+            DynamicImage::ImageRgb8(box_on_green).write_to(&mut Cursor::new(&mut plain), ImageFormat::Png).unwrap();
+            [&plain[..33], &png_with(chunks)[33..png_with(chunks).len() - picture(ImageFormat::Png).len() + 33], &plain[33..]].concat()
+        };
+        let signed = [jumbf(40), AI.as_bytes().to_vec()].concat();
+        for label in [(b"iTXt", note), (b"caBX", signed)] {
+            let noted = cut_out(&on_green(&[label]), (1, 1), usize::MAX).unwrap();
+            assert!(holds(&noted, AI.as_bytes()));
+            assert_eq!(image::load_from_memory(&noted).unwrap().to_rgba8().dimensions(), (50, 50));
+        }
+        let plain = cut_out(&on_green(&[]), (1, 1), usize::MAX).unwrap();
+        assert!(!holds(&plain, b"XMP "));
     }
 
     fn checksum(bytes: &[u8]) -> u32 {

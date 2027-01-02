@@ -16,7 +16,7 @@ Use this when building a landing page hero mockup, bento feature tile, slide vis
 - Crop only filler. Every real label, the focal action, the payoff and any active overlay must stay completely inside the crop with a clean gutter. Only secondary lists, sidebars or trailing rows run off the bled edge. Never slice a button, badge, notification banner or shadow.
 - Keep one uniform gutter across every unbled edge (e.g. `20-24px`); never stop 2-12px short of an edge.
 - Compose one hero + at most 1-2 satellites (a receipt, phone, detail card or live chip). Satellites straddle the hero's edge about half-outside, covering chrome/sidebar/margin rather than core content. Two satellites must differ in kind and size (never two identical stacked cards).
-- Start flat and frontal; reserve subtle tilt (`-6deg / +4deg / -2deg`) for paper-like stacks (receipts/tickets).
+- Keep every window, photo, card and receipt flat and frontal. Never tilt one.
 - Pick a framing layout to match the slot:
   - Hero beside copy: corner bleed (inset top-left ~10%, bled right & bottom, optional satellite straddling left/bottom).
   - Feature card or bento tile: pinned bottom bleed (centered, inset top & sides ~8-12%, bled bottom 15-35%), or opposite corners (copy bottom-left, UI panel hung off top-right).

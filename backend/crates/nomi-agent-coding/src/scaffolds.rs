@@ -1360,6 +1360,22 @@ mod tests {
     }
 
     #[test]
+    fn the_sveltekit_starters_stand_on_neutral_greys() {
+        for stack in ["sveltekit", "sveltekit-relay"] {
+            let template = default_scaffold(stack).unwrap();
+            let styles = &template.files.iter().find(|f| f.path == "src/routes/layout.css").unwrap().content;
+            for role in ["background", "foreground", "card", "card-foreground", "popover", "secondary", "muted", "muted-foreground", "accent", "border", "input"] {
+                let values: Vec<&str> = styles.lines().filter_map(|line| line.trim().strip_prefix(&format!("--{role}: oklch("))).collect();
+                assert_eq!(values.len(), 2, "{stack} {role}: one light and one dark value");
+                for value in values {
+                    assert!(value.ends_with("% 0 0);"), "{stack} {role} has a tint: {value}");
+                    assert!(!value.starts_with("100%") && !value.starts_with("0%"), "{stack} {role} is pure black or white: {value}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_admin_pages_export_only_what_sveltekit_allows() {
         const ALLOWED: [&str; 8] = ["load", "actions", "prerender", "ssr", "csr", "trailingSlash", "config", "entries"];
         let routes: Vec<_> = admin_dashboard_default().files.into_iter().filter(|f| f.path.contains("/+") && f.path.ends_with(".ts")).collect();

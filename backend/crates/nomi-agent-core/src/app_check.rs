@@ -51,6 +51,8 @@ pub enum LayoutFault {
     CutName,
     WithoutWords,
     WeakText,
+    TooClose,
+    BesideButton,
 }
 
 impl LayoutFault {
@@ -66,6 +68,8 @@ impl LayoutFault {
             LayoutFault::CutName => "a name is cut off with dots, so let it take a second line",
             LayoutFault::WithoutWords => "the menu shows icons without words, so give every page its word under the icon",
             LayoutFault::WeakText => "a text is hard to read on what lies behind it, so change how light or dark it is: 4.5:1 for normal text, 3:1 for large text",
+            LayoutFault::TooClose => "a button is pressed against what lies beside it, so give it the same space on every side, at least 8px",
+            LayoutFault::BesideButton => "a status label sits right beside a button and reads as a second one, so put the status up with the name and let the button stand alone",
         }
     }
 }
@@ -266,6 +270,8 @@ mod tests {
             (LayoutFault::CutName, Viewport::Phone, "\"Kopi Susu Gula Aren\"", "/ on a phone: a name is cut off with dots, so let it take a second line: \"Kopi Susu Gula Aren\"", "whole_name"),
             (LayoutFault::WithoutWords, Viewport::Phone, "nav class=\"flex\"", "/ on a phone: the menu shows icons without words, so give every page its word under the icon: nav class=\"flex\"", "named_menu"),
             (LayoutFault::WeakText, Viewport::Phone, "\"Laporan\" 2.9:1", "/ on a phone: a text is hard to read on what lies behind it, so change how light or dark it is: 4.5:1 for normal text, 3:1 for large text: \"Laporan\" 2.9:1", "contrast"),
+            (LayoutFault::TooClose, Viewport::Desktop, "button \"Habis\" is 0px from the picture \"Es loli\"", "/ on a computer: a button is pressed against what lies beside it, so give it the same space on every side, at least 8px: button \"Habis\" is 0px from the picture \"Es loli\"", "room_around_button"),
+            (LayoutFault::BesideButton, Viewport::Phone, "p \"Siap\" beside button \"Antar\"", "/ on a phone: a status label sits right beside a button and reads as a second one, so put the status up with the name and let the button stand alone: p \"Siap\" beside button \"Antar\"", "status_with_name"),
         ];
         for (fault, on, what, builder, rule) in faults {
             let problem = PageProblem::Layout { fault, on, what: vec![what.to_string()] };

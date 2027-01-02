@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_agent_coding::CodingAgent;
+use nomi_agent_core::mcp_ops::{McpListing, McpOps};
 use nomi_agent_core::design_library::{picture_name, DesignLibrary, DesignNote};
 use nomi_agent_core::{Db, SubAgent, ToolContext, ToolMedia, ToolOutcome};
 use nomi_test_support::test_project_storage;
@@ -54,6 +55,30 @@ fn strong(id: &str) -> DesignNote {
 
 fn rated_library() -> Vec<DesignNote> {
     (0..5).map(|at| strong(&format!("strong-{at}"))).chain(library()).collect()
+}
+
+fn in_style(folder: &str, id: &str) -> DesignNote {
+    DesignNote { folder: folder.into(), ..strong(id) }
+}
+
+fn library_by_style() -> Vec<DesignNote> {
+    let retro = (0..4).map(|at| in_style("retro", &format!("retro-{at}")));
+    retro.chain((0..9).map(|at| in_style("bold", &format!("bold-{at}")))).chain(library()).collect()
+}
+
+struct ConnectedLibrary;
+
+#[async_trait]
+impl McpOps for ConnectedLibrary {
+    async fn tools(&self, _: Uuid) -> McpListing {
+        McpListing::default()
+    }
+    async fn call(&self, _: Uuid, _: &str, _: &str, _: Value) -> Result<String, String> {
+        Ok("designs from the library".into())
+    }
+    fn has_references(&self) -> bool {
+        true
+    }
 }
 
 struct App {
@@ -118,6 +143,19 @@ impl App {
         self.is_named().await.display_text
     }
 
+    async fn is_asked(&self, text: &str) {
+        sqlx::query(
+            "WITH who AS (INSERT INTO channel_identities (user_id, channel, channel_user_id) VALUES ($2, 'web', gen_random_uuid()::text) RETURNING id) \
+             INSERT INTO messages (session_id, sender_channel_identity_id, content) SELECT $1, id, $3 FROM who",
+        )
+        .bind(self.session)
+        .bind(self.user)
+        .bind(text)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+    }
+
     async fn given(&self) -> Vec<String> {
         sqlx::query_scalar("SELECT design_id FROM project_designs WHERE project_id = $1 ORDER BY place").bind(self.project).fetch_all(&self.pool).await.unwrap()
     }
@@ -177,6 +215,69 @@ async fn koda_sees_the_designs_he_learns_from(pool: PgPool) {
     assert_eq!(seen, expected.iter().map(|(name, data)| (name.as_str(), data.as_str())).collect::<Vec<_>>());
     assert!(named.display_text.contains("in this order: A, B, C, D, E."), "{}", named.display_text);
     assert!(app.is_named().await.media.is_empty(), "naming it again shows nothing twice");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_style_they_name_decides_which_looks_koda_gets(pool: PgPool) {
+    let app = App::new(&pool, library_by_style()).await;
+    app.is_asked("Bikin kasir warung kopi, tampilannya jadul").await;
+    let said = app.named().await;
+    let given = app.given().await;
+    assert!(given[..3].iter().all(|id| id.starts_with("retro-")) && given[3].starts_with("till-"), "{given:?}");
+    assert!(said.contains("in the retro style they asked for"), "{said}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_style_the_library_does_not_have_yet_still_gets_strong_designs(pool: PgPool) {
+    let app = App::new(&pool, rated_library()).await;
+    app.is_asked("Bikin kasir warung kopi, tampilannya jadul").await;
+    let said = app.named().await;
+    assert!(app.given().await[..3].iter().all(|id| id.starts_with("strong-")), "{said}");
+    assert!(!said.contains("retro style"), "these are not retro: {said}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_good_screen_without_a_description_of_its_look_shows_its_notes(pool: PgPool) {
+    let good = (0..3).map(|at| DesignNote { level: 2, folder: "soft".into(), ..design(&format!("good-{at}"), "present") });
+    let app = App::new(&pool, good.chain(library()).collect()).await;
+    app.is_asked("Bikin kasir warung kopi, warnanya pastel").await;
+    let said = app.named().await;
+    assert!(app.given().await[..3].iter().all(|id| id.starts_with("good-")), "{said}");
+    assert!(!said.contains("Look: ") && said.contains("Colour: good-"), "{said}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_workspace_brand_wins_over_a_named_style(pool: PgPool) {
+    let app = App::new(&pool, library_by_style()).await;
+    sqlx::query("INSERT INTO workspace_brand_kits (org_id, name, is_default) VALUES ($1, 'Warung Budi', TRUE)").bind(app.org).execute(&pool).await.unwrap();
+    app.is_asked("Bikin kasir warung kopi, tampilannya jadul").await;
+    app.named().await;
+    assert!(app.given().await.iter().all(|id| !id.starts_with("retro-")));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_is_handed_designs_when_the_library_is_connected_too(pool: PgPool) {
+    let mut app = App::new(&pool, library_by_style()).await;
+    app.koda = app.koda.with_mcp_ops(Arc::new(ConnectedLibrary));
+    let named = app.is_named().await;
+    assert!(named.display_text.contains("### A") && !named.media.is_empty(), "{}", named.display_text);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn koda_searches_the_library_for_the_first_version_only_when_he_was_handed_no_designs(pool: PgPool) {
+    let mut app = App::new(&pool, library_by_style()).await;
+    app.koda = app.koda.with_mcp_ops(Arc::new(ConnectedLibrary));
+    let found = "designs from the library";
+    let asks = |server: &'static str| json!({ "server": server, "tool": "search_refs", "arguments": { "folder": "bold" } });
+    assert_eq!(app.uses("use_connected_tool", asks("sora-refs")).await.display_text, found);
+
+    app.is_named().await;
+    let told = app.uses("use_connected_tool", asks("sora-refs")).await;
+    assert!(told.display_text.contains("already have") && told.media.is_empty(), "{}", told.display_text);
+    assert_eq!(app.uses("use_connected_tool", asks("notion")).await.display_text, found, "only the design library is settled");
+
+    app.is_built().await;
+    assert_eq!(app.uses("use_connected_tool", asks("sora-refs")).await.display_text, found, "a later wish can need other designs");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -33,6 +33,7 @@ pub struct Shown<'a> {
     pub taste_analysis: Option<&'a str>,
     pub design_feedback: Option<&'a str>,
     pub has_approved_design: bool,
+    pub style: Option<nomi_craft_skills::named_style::Style>,
     pub round: u32,
 }
 
@@ -100,6 +101,7 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
         taste_analysis,
         design_feedback,
         has_approved_design,
+        style,
         round,
     } = shown;
     let shots = screenshots_of(app);
@@ -152,6 +154,7 @@ pub async fn look_detailed(provider: &dyn LlmProvider, shown: &Shown<'_>) -> Loo
         has_approved_design: *has_approved_design,
         is_revision: design_feedback.is_some(),
         page_count: app.pages.len().max(1),
+        style: *style,
         request_text: asked,
     });
     let system = format!("{}\n\n## Active Nomi Craft Skills\n{skills}", nomi_soul::body(nomi_soul::ids::DESIGN_CRITIC));

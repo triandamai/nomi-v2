@@ -182,6 +182,17 @@ export type UserStorage = {
 
 export type AdminOrg = { id: string; name: string };
 
+/** The model a plan runs each kind of work on; null is the one set for everyone. */
+export type PlanModels = {
+	chat: string | null;
+	files: string | null;
+	coding: string | null;
+	design: string | null;
+	design_pictures: string | null;
+	/** A picture service's model, not one of the chat models. */
+	make_pictures: string | null;
+};
+
 export type Plan = {
 	id: string;
 	slug: string;
@@ -209,6 +220,7 @@ export type Plan = {
 	sandbox_size?: string | null;
 	all_models?: boolean;
 	model_ids?: string[];
+	models?: PlanModels;
 };
 
 export type AdminPlan = Plan & { subscribers: number };

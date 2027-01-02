@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use nomi_craft_skills::named_style::Style;
 use nomi_craft_skills::{Audience, CraftContext};
 use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRequest, LlmRole, UNREQUESTED_THINKING_ALLOWANCE};
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,7 @@ pub struct CritiqueInput<'a> {
     pub is_landing_or_media: bool,
     pub has_approved_design: bool,
     pub page_count: usize,
+    pub style: Option<Style>,
     pub taste_analysis: Option<&'a str>,
     pub design_system: Option<&'a str>,
     pub design_feedback: Option<&'a str>,
@@ -178,6 +180,7 @@ pub fn build_request(input: &CritiqueInput<'_>) -> LlmRequest {
         has_approved_design: input.has_approved_design,
         is_revision: input.design_feedback.is_some(),
         page_count: input.page_count,
+        style: input.style,
         request_text: input.request_text,
     });
     let system = format!("{critic_prompt}\n\n## Active Nomi Craft Skills\n{skills}");
@@ -458,6 +461,7 @@ mod tests {
             is_landing_or_media: true,
             has_approved_design: false,
             page_count: 1,
+            style: Some(Style::Minimalist),
             taste_analysis: Some("## TASTE-ANALYSIS.md\nProportion: airy"),
             design_system: Some("## DESIGN-SYSTEM.md\nSwatches: #141414"),
             design_feedback: Some("## DESIGN-FEEDBACK.md (user critique for this session)\nLOCKED (do not regress):\n- Header layout"),
@@ -471,6 +475,7 @@ mod tests {
         let sys = req.system.unwrap();
         assert!(sys.contains("# Layout") && sys.contains("# Art Direction & Visual Restraint") && sys.contains("# Design System Standard") && sys.contains("# Product Showcase"));
         assert!(sys.contains("# Post-Design Feedback Mental Model"));
+        assert!(sys.contains("# Minimalist and Clean"), "the critic judges by the style they asked for");
         let ContentBlock::Text { text } = &req.messages[0].content[0] else {
             panic!("expected prompt text block");
         };
@@ -546,6 +551,7 @@ mod tests {
             is_landing_or_media: false,
             has_approved_design: false,
             page_count: 1,
+            style: None,
             taste_analysis: None,
             design_system: None,
             design_feedback: None,

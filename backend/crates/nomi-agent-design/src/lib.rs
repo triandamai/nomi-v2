@@ -304,7 +304,12 @@ impl SubAgent for DesignAgent {
             .unwrap_or_default();
         let has_references = self.mcp.has_references();
         let study = if has_references { "study `refs.nomi.build` via `sora-refs` (`save_taste_analysis`), and " } else { "and " };
-        let pipeline = format!("## Code-Design Pipeline (5 Founding Designer Stages)\nWork through all five stages internally on every design—answer any unstated brief questions from the user's prompt and brief as sensible assumptions rather than stalling:\n1. The brief — establish the real person, before/after feeling, 10-second goal, device/format posture (one thumb, keyboard, or across a room), and in/out limits.\n2. The brand — define what this audience loves vs rolls their eyes at, {study}lock palette swatches, theme-matched typography, radii, and semantic tokens with `save_design_system`.\n3. The product — settle page sections, interaction model, density, real content, and mandatory states before styling; generate real photography in one batch with `generate_image`.\n4. The interface — spread your 3 visual directions across the Style Dial (Functional, Balanced Editorial, Expressive Material) on the key screen so the user can pick or mix, give each material one job, compose in one go on `DESIGN-SYSTEM.md` tokens (`bits-ui` + `shadcn-svelte`), and save desktop (1440px) + mobile (390px) previews.\n5. Fresh first-user review — call `review_design` so a strictly fresh blind Design Critic runs a cold first-glance test on desktop and mobile screenshots (up to 2 rounds until Ready) before presenting.");
+        let style = nomi_agent_core::what_was_asked::named_style(&mut **conn, session_id).await;
+        let spread = match style.map(nomi_craft_skills::named_style::Style::key) {
+            Some(style) => format!("keep all 3 visual directions in the {style} style they asked for, each with its own layout, type and colour,"),
+            None => "spread your 3 visual directions across the Style Dial (Functional, Balanced Editorial, Expressive Material)".to_string(),
+        };
+        let pipeline = format!("## Code-Design Pipeline (5 Founding Designer Stages)\nWork through all five stages internally on every design—answer any unstated brief questions from the user's prompt and brief as sensible assumptions rather than stalling:\n1. The brief — establish the real person, before/after feeling, 10-second goal, device/format posture (one thumb, keyboard, or across a room), and in/out limits.\n2. The brand — define what this audience loves vs rolls their eyes at, {study}lock palette swatches, theme-matched typography, radii, and semantic tokens with `save_design_system`.\n3. The product — settle page sections, interaction model, density, real content, and mandatory states before styling; generate real photography in one batch with `generate_image`.\n4. The interface — {spread} on the key screen so the user can pick or mix, give each material one job, compose in one go on `DESIGN-SYSTEM.md` tokens (`bits-ui` + `shadcn-svelte`), and save desktop (1440px) + mobile (390px) previews.\n5. Fresh first-user review — call `review_design` so a strictly fresh blind Design Critic runs a cold first-glance test on desktop and mobile screenshots (up to 2 rounds until Ready) before presenting.");
         let design_system = nomi_agent_core::design_system::load(&mut **conn, session_id)
             .await
             .ok()
@@ -330,6 +335,7 @@ impl SubAgent for DesignAgent {
                 has_approved_design: false,
                 is_revision: newest.is_some() || session_feedback.is_some(),
                 page_count: 1,
+                style,
                 request_text: last_user,
             })
         );

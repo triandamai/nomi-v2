@@ -177,6 +177,13 @@ async fn admins_make_plans_with_a_promo_and_people_see_them(pool: PgPool) {
     assert_eq!(names, vec!["Free", "Pro", "Team"]);
     assert_eq!(offered["plans"][2]["promo_label"], "Launch week");
 
+    // A plan may run each kind of work on a model of its own, as long as it's one there is.
+    let job = |models: Value| json_request(router.clone(), "POST", "/api/admin/plans", json!({ "slug": "jobs", "name": "Jobs", "monthly_tokens": 1, "is_active": false, "models": models }), Some(&boss));
+    assert_eq!(job(json!({ "chat": uuid::Uuid::new_v4() })).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(job(json!({ "make_pictures": "somebody/elses-model" })).await.0, StatusCode::BAD_REQUEST);
+    let (status, jobs) = job(json!({ "make_pictures": "meta/muse-image-2" })).await;
+    assert_eq!((status, &jobs["models"]["make_pictures"], &jobs["models"]["chat"]), (StatusCode::CREATED, &json!("meta/muse-image-2"), &Value::Null), "{jobs}");
+
     // Hidden plans aren't offered; a plan in use can't be deleted, an unused one can.
     let team_id = team["id"].as_str().unwrap();
     let (status, _) = json_request(router.clone(), "PUT", &format!("/api/admin/plans/{team_id}"),

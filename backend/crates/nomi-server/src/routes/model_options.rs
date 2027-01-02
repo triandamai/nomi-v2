@@ -162,8 +162,8 @@ fn connection_choice(connection: &ProviderConnectionRow, model_id: &str, label: 
     }
 }
 
-/// The person's default: their pick under Models, else Nomi's default model.
-async fn default_choice(state: &AppState, user_id: Uuid, shared: &HashMap<Uuid, ProviderConnectionRow>) -> Result<Option<ModelChoice>, RouteError> {
+/// The person's default: their pick under Models, else the default of the plan that pays.
+async fn default_choice(state: &AppState, user_id: Uuid, payer: Uuid, shared: &HashMap<Uuid, ProviderConnectionRow>) -> Result<Option<ModelChoice>, RouteError> {
     let plan = plan_entitlements(state, user_id).await;
     let selection = llm_models::get_user_llm_selection(&state.pool, user_id).await.map_err(|e| server_error("failed to load the selection", e))?;
     if let Some(row) = selection {
@@ -177,7 +177,7 @@ async fn default_choice(state: &AppState, user_id: Uuid, shared: &HashMap<Uuid, 
             }
         }
     }
-    Ok(llm_models::get_default_admin_llm_model(&state.pool)
+    Ok(crate::bootstrap::default_model_for(&state.pool, payer)
         .await
         .map_err(|e| server_error("failed to load the default model", e))?
         .map(|model| admin_choice(&model, shared, false)))
@@ -274,7 +274,7 @@ pub async fn list_options(State(state): State<AppState>, AuthClaims(claims): Aut
         });
     }
 
-    let current = default_choice(&state, user_id, &shared).await?;
+    let current = default_choice(&state, user_id, user_id, &shared).await?;
     Ok(Json(json!({ "groups": groups, "current": current })))
 }
 
@@ -333,7 +333,8 @@ async fn chat_choice(state: &AppState, user_id: Uuid, session_id: Uuid) -> Resul
         }
         _ => {}
     }
-    default_choice(state, user_id, &shared).await
+    let payer = nomi_usage::billing_user_for_session(&state.pool, session_id, user_id).await;
+    default_choice(state, user_id, payer, &shared).await
 }
 
 /// `GET /api/sessions/:id/model`.
@@ -419,5 +420,5 @@ pub async fn set_default_model(State(state): State<AppState>, AuthClaims(claims)
         }
     }
     let shared = shared_connections(&state).await?;
-    Ok(Json(json!({ "model": default_choice(&state, user_id, &shared).await? })))
+    Ok(Json(json!({ "model": default_choice(&state, user_id, user_id, &shared).await? })))
 }

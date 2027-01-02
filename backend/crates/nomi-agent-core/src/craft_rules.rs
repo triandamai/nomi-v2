@@ -141,6 +141,16 @@ pub static RULES: &[CraftRule] = &[
         lesson: "An order or cart panel beside the page ends at the bottom of the screen, its main button in sight at once: under a sticky 4rem header `sticky top-16 h-[calc(100dvh-4rem)]`, never `h-dvh`. Only its list scrolls.",
         said_by: &["its button falls off the bottom"],
     },
+    CraftRule {
+        slug: "room_around_button",
+        lesson: "A button keeps the same space on every side, 8px or more: under a photo and along the edge of its card.",
+        said_by: &["a button is pressed against"],
+    },
+    CraftRule {
+        slug: "status_with_name",
+        lesson: "A status belongs to the item, not to the button: put it at the top beside the name, or in a column of its own in a table. The button that changes it stands alone, at the bottom of the card or in the last column.",
+        said_by: &["a status label sits right beside a button"],
+    },
 ];
 
 #[cfg(test)]
