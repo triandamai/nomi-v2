@@ -3,21 +3,23 @@ import { expect, test } from './support/test';
 const ORIGIN = 'http://localhost:4175';
 const as = (token: string) => [{ name: 'access_token', value: `e2e-admin-${token}`, url: ORIGIN }];
 
-test('the backend published apps share shows how it stands and can be updated', async ({ page, context }) => {
+test('the shared production Relay shows how it stands and is updated like the development one', async ({ page, context }) => {
 	await context.addCookies(as('token'));
 	await page.goto('/admin/configuration/relay', { waitUntil: 'networkidle' });
-	await expect(page.getByText('Backend for published apps')).toBeVisible();
+	const production = page.getByRole('region', { name: 'Shared production Relay' });
+	await expect(page.getByRole('region', { name: 'Shared development Relay' }).getByRole('button', { name: 'Update stack' })).toBeVisible();
+	await expect(production.getByText('Ready', { exact: true })).toBeVisible();
 	await expect(page.getByText('https://nomi-relay-4f2kq7x9ya-et.a.run.app')).toBeVisible();
-	await page.getByRole('button', { name: 'Update', exact: true }).click();
+	await production.getByRole('button', { name: 'Update stack' }).click();
 	await expect(page.getByText('making its database')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Setting up…' })).toBeDisabled();
+	await expect(production.getByRole('button', { name: 'Provisioning…' })).toBeDisabled();
 });
 
 test('it says what is missing, and when it cannot be checked', async ({ page, context }) => {
 	await context.addCookies(as('empty'));
 	await page.goto('/admin/configuration/relay', { waitUntil: 'networkidle' });
-	await expect(page.getByText('Add the Cloud SQL server under App hosting first.')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Set up', exact: true })).toBeDisabled();
+	await expect(page.getByText('Save the shared database’s direct address under App databases first.')).toBeVisible();
+	await expect(page.getByRole('region', { name: 'Shared production Relay' }).getByRole('button', { name: 'Provision', exact: true })).toBeDisabled();
 
 	await context.addCookies(as('error'));
 	await page.reload({ waitUntil: 'networkidle' });
@@ -42,7 +44,7 @@ test('testing the connection lists every part a publish needs, and what is missi
 	const parts = page.getByRole('list', { name: 'What publishing needs' }).getByRole('listitem');
 	await expect(parts).toHaveCount(6);
 	await expect(parts.filter({ hasText: 'App backend' })).toContainText('Not ready');
-	await expect(parts.filter({ hasText: 'App backend' })).toContainText('press Set up');
+	await expect(parts.filter({ hasText: 'App backend' })).toContainText('press Provision');
 	await expect(parts.filter({ hasText: 'Databases' })).toContainText('Ready');
 
 	await context.addCookies(as('token'));

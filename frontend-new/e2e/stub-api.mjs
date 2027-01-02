@@ -1408,7 +1408,7 @@ const server = createServer((req, res) => {
 				{ part: 'build', ok: empty ? false : true, message: empty ? 'Shipyard builds first. Choose Google Cloud Build as the primary runner in App build runner.' : 'Google Cloud Build builds every app.' },
 				{ part: 'registry', ok: true, message: 'The image registry is set. Whether Google can copy from it shows at the first publish.' },
 				{ part: 'database', ok: true, message: 'The database server answers and can make databases.' },
-				{ part: 'relay', ok: !empty, message: empty ? "It isn't set up. Open Relay and press Set up under Backend for published apps." : 'Relay 0.1.6 is ready.' },
+				{ part: 'relay', ok: !empty, message: empty ? "It isn't set up. Open Relay and press Provision under Shared production Relay." : 'Relay 0.1.6 is ready.' },
 				{ part: 'address', ok: true, message: "The router answers at *.nomiapp.web.id and knows Nomi's routes." },
 			];
 			return sendJson(res, 200, { success: !empty, message: empty ? "2 parts aren't ready yet." : 'Everything a publish to Google needs is ready.', checks });

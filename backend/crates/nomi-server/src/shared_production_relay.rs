@@ -3,8 +3,9 @@
 //! service of its own. Functions are people's code with the network open, so that service runs as
 //! an identity that may do nothing and can't reach the private network.
 //!
-//! The first publish that needs it sets it up, or an operator does in Admin. A project that publishes
-//! to Cloud Run for the first time gets its live backend here. One whose live data is already elsewhere stays there.
+//! The first publish that needs it sets it up, or an operator does in Admin. Like the shared Relay of
+//! development, it serves every project, wherever the app itself is hosted. One whose live data is
+//! already elsewhere stays there.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -320,6 +321,10 @@ async fn settings(pool: &PgPool, settings_key: &[u8; 32], url: &str) -> Result<V
     let mut settings = relay_settings(pool, settings_key, url, PRODUCTION).await?;
     let base = crate::configuration::apps_base_domain_for(pool).await;
     allow_origin(&mut settings, &base.map_or(".run.app".to_string(), |base| format!(".{base}")));
+    let hosting = config::load(pool, Some(settings_key), &config::HOSTING).await.map_err(|e| e.to_string())?.with_env(|name| std::env::var(name).ok());
+    if hosting.get("fly_api_token").is_some_and(|token| !token.is_empty()) {
+        allow_origin(&mut settings, ".fly.dev");
+    }
     for host in crate::relay_backend::verified_domains_on(pool, url).await.map_err(|e| e.to_string())? {
         allow_origin(&mut settings, &format!("https://{host}"));
     }
@@ -425,9 +430,9 @@ async fn lives_elsewhere(pool: &PgPool, project_id: Uuid) -> Result<bool, String
     .map_err(|e| format!("couldn't read the project's backend: {e}"))
 }
 
-/// Gives the project its live backend here when that's where it belongs: it publishes to Cloud Run
-/// and has no live backend anywhere. Answers whether it has one here now. An app for Cloud Run
-/// doesn't get one at Shipyard instead: while this can't be set up, its publish says so.
+/// Gives the project its live backend here unless it has one already. Answers whether it has one here
+/// now. Only an app that isn't for Cloud Run, on a Nomi where this can't be set up, gets one of its
+/// own at Shipyard instead; for Cloud Run, its publish says what's missing.
 pub(crate) async fn join(pool: &PgPool, http: &reqwest::Client, settings_key: &[u8; 32], project_id: Uuid) -> Result<bool, String> {
     if lives_elsewhere(pool, project_id).await? {
         return Ok(false);
@@ -435,7 +440,8 @@ pub(crate) async fn join(pool: &PgPool, http: &reqwest::Client, settings_key: &[
     let target = crate::shipyard::load_target(pool, project_id).await.map_err(|e| e.to_string())?.ok_or("the project no longer exists")?;
     let hosting = config::load(pool, Some(settings_key), &config::HOSTING).await.map_err(|e| e.to_string())?.with_env(|name| std::env::var(name).ok());
     let configured: HostingProvider = config::hosting_provider(&hosting);
-    if choose_deploy_provider(configured, &target, Database::None, true) != DeployProviderKind::CloudRun {
+    let on_cloud_run = choose_deploy_provider(configured, &target, Database::None, true) == DeployProviderKind::CloudRun;
+    if !on_cloud_run && !admin_view(pool, settings_key).await?.can_provision {
         return Ok(false);
     }
     let shared = ready(pool, http, settings_key, target.user_id).await?;

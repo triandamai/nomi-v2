@@ -879,6 +879,17 @@ async fn deploying_puts_the_app_and_relay_on_the_shared_database(pool: PgPool) {
     assert_eq!(status, "succeeded", "{error:?}");
     assert_eq!(world.call("GET", PRODUCTION_RELAY, None).await.1["state"], "ready");
 
+    // Like in development, one Relay serves every app, wherever the app itself is hosted.
+    let shared = nomi_server::project_relays::stack(&pool, on_relay, "production").await.unwrap().unwrap().url;
+    for provider in ["fly", "cloudflare"] {
+        let pinned = world.project(provider, &[PACKAGE]).await;
+        sqlx::query("UPDATE projects SET backend = 'relay', deploy_provider = $2 WHERE id = $1").bind(pinned).bind(provider).execute(&pool).await.unwrap();
+        nomi_server::project_relays::upsert_shared_ready(&pool, key, pinned, "dev", "https://dev-relay.test", "dev-key").await.unwrap();
+        world.call("POST", &format!("/api/projects/{pinned}/deploy/publish"), Some(json!({}))).await;
+        let live = nomi_server::project_relays::stack(&pool, pinned, "production").await.unwrap();
+        assert_eq!(live.and_then(|stack| stack.url), shared, "an app on {provider} shares it too");
+    }
+
     let apps: [reqwest::Url; 2] = {
         let cloud = world.cloud.lock().unwrap();
         assert!(cloud.patches.iter().all(|(_, body)| body["template"].get("vpcAccess").is_none()), "the shared database isn't on a private network");
@@ -936,7 +947,7 @@ async fn testing_the_connection_names_every_step_that_isnt_ready(pool: PgPool) {
     assert!(of(&tested, "registry").0);
     assert!(!of(&tested, "database").0);
     let (ok, why) = of(&tested, "relay");
-    assert!(!ok && why.contains("press Set up"), "{why}");
+    assert!(!ok && why.contains("press Provision"), "{why}");
     let (ok, why) = of(&tested, "address");
     assert!(!ok && why.contains("router"), "{why}");
     let told = world.cloudflare.received_requests().await.unwrap();

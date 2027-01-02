@@ -21,8 +21,9 @@ What's supposed to happen, and where. Anything that does something else is a bug
    page says the owner has to open the app.
 5. **They deploy.** Google Cloud Build builds the image and pushes it to the registry. The app gets
    its own published database and login, also on the shared database, and its migrations run there. The
-   app and Relay run on Cloud Run and both connect to that database. Relay is one service all
-   published apps share; the first deploy that needs it sets it up and then carries on.
+   app and Relay run on Cloud Run and both connect to that database. Like in development, Relay is
+   one service every published app shares, wherever the app is hosted. An operator provisions it in
+   Admin → Relay, or the first deploy that needs it does and then carries on.
 6. **It's live** at `<project-slug>-*.<apps domain>`, through the router Worker.
 
 Development and published data are never in the same database, only on the same server. Nomi makes no
@@ -122,7 +123,7 @@ it briefly.
    from `main` and from production tags). Admin → Configuration → Relay → Image version is 0.1.6 when
    it's empty; an older version saved there has to be changed.
    Setting a version that isn't pushed yet stops every new backend with "not found".
-3. The same page → **Backend for published apps** → **Set up**, or let the first deploy do it. It takes a
+3. The same page → **Shared production Relay** → **Provision**, or let the first deploy do it. It takes a
    few minutes and says which step it's on. Setting it up again updates it and keeps its keys.
 
 While the database, the images or Google isn't set, an app with a backend doesn't publish; its publish

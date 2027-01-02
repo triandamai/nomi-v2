@@ -95,7 +95,7 @@ async fn relay(state: &AppState) -> Found {
     let view = crate::shared_production_relay::admin_view(&state.pool, &state.settings_key).await?;
     match view.state.as_str() {
         READY => Ok(format!("Relay {} is ready.", view.version.unwrap_or_default())),
-        NOT_PROVISIONED => Err("It isn't set up. The first publish does that, or press Set up in Relay → Backend for published apps.".into()),
+        NOT_PROVISIONED => Err("It isn't set up. The first publish does that, or press Provision in Relay → Shared production Relay.".into()),
         CREATING => Err("It's still being set up. Look again in a few minutes.".into()),
         _ => Err(format!("Setting it up failed while {}: {}", view.step.unwrap_or_else(|| "starting".into()), view.error.unwrap_or_default())),
     }
