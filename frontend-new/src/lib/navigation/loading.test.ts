@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadingPage, opensAnotherPage } from './loading';
+import { loadingPage, opensAnotherPage, shouldViewTransition } from './loading';
 
 describe('loadingPage', () => {
 	it('names the page on its way by where it goes', () => {
@@ -28,3 +28,13 @@ describe('opensAnotherPage', () => {
 		expect(opensAnotherPage('/projects', null)).toBe(false);
 	});
 });
+
+describe('shouldViewTransition', () => {
+	it('skips full-document view transitions when staying inside the persistent shell', () => {
+		expect(shouldViewTransition('/chat/a', '/chat/b', true)).toBe(false);
+		expect(shouldViewTransition('/', '/inbox', true)).toBe(false);
+		expect(shouldViewTransition('/chat/a', '/chat/a', false)).toBe(false);
+		expect(shouldViewTransition('/projects', '/projects/p1', false)).toBe(true);
+	});
+});
+
