@@ -132,6 +132,8 @@ const CANONICAL_ORDER: &[&str] = &[
     "elegant",
     "bold",
     "futuristic",
+    "soft",
+    "editorial",
     "design-system",
     "writing",
     "accessibility",
@@ -212,6 +214,8 @@ fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> 
             "elegant" => ctx.style == Some(Style::Elegant) && !ctx.has_approved_design,
             "bold" => ctx.style == Some(Style::Bold) && !ctx.has_approved_design,
             "futuristic" => ctx.style == Some(Style::Futuristic) && !ctx.has_approved_design,
+            "soft" => ctx.style == Some(Style::Soft) && !ctx.has_approved_design,
+            "editorial" => ctx.style == Some(Style::Editorial) && !ctx.has_approved_design,
             "build-from-design" => ctx.has_approved_design,
             "feedback-loop" => ctx.is_revision || matches_any(ctx.request_text, FEEDBACK_KEYWORDS),
             _ => false,
@@ -247,7 +251,7 @@ mod tests {
 
     #[test]
     fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
-        assert_eq!(SKILLS.len(), 17);
+        assert_eq!(SKILLS.len(), 19);
         let mut seen = HashSet::new();
         for skill in SKILLS {
             let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
@@ -571,8 +575,8 @@ mod tests {
     }
 
     #[test]
-    fn bold_and_futuristic_reach_koda_and_sora_only_when_asked_for() {
-        for (style, skill, other) in [(Style::Bold, "bold", "futuristic"), (Style::Futuristic, "futuristic", "bold")] {
+    fn the_four_styles_from_real_picks_reach_koda_and_sora_only_when_asked_for() {
+        for (style, skill, other) in [(Style::Bold, "bold", "futuristic"), (Style::Futuristic, "futuristic", "bold"), (Style::Soft, "soft", "editorial"), (Style::Editorial, "editorial", "soft")] {
             let asked = CraftContext { style: Some(style), ..minimalist_ctx(Audience::Koda) };
             assert!(names(&asked).contains(&skill) && !names(&asked).contains(&other) && !names(&asked).contains(&"minimalist"));
             assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&skill));
