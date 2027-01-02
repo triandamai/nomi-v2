@@ -1,6 +1,6 @@
 //! Sets Google Cloud up for published apps from Admin: finds the router's routing table, puts a
-//! repository in front of Nomi's registry, makes the bucket for builds and the database server,
-//! and starts the Relay apps share. Each part that's set already is left alone, so a try that
+//! repository in front of Nomi's registry, makes the bucket for builds, checks the shared database
+//! an operator saved under App databases, and starts the Relay apps share. Each part that's set already is left alone, so a try that
 //! stopped goes on from there.
 //!
 //! Nomi never hands out rights: the two commands an operator runs in Cloud Shell do that, one
@@ -11,14 +11,14 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use nomi_cloudrun::{CloudRunClient, CloudRunConfig, SqlSpec};
+use nomi_cloudrun::{CloudRunClient, CloudRunConfig};
 use nomi_settings::config::{self, Section, SectionDef};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::cloud_run_deploy::mark_of;
-use crate::google_databases::{self, new_password};
+use crate::google_databases;
 use crate::shared_dev_relay::{CREATING, READY};
 use crate::shared_production_relay;
 
@@ -27,9 +27,6 @@ const MIRROR: &str = "nomi-images";
 const REGISTRY_SECRET: &str = "nomi-registry-key";
 /// Any name does; the registry looks at the key.
 const REGISTRY_USER: &str = "ci";
-const SQL_SERVER: &str = "nomi-apps";
-const DEFAULT_NETWORK: &str = "default";
-const ADDRESS_ECHO: &str = "https://cloudflare.com";
 const RUNNING: &str = "running";
 const FAILED: &str = "failed";
 const NOT_STARTED: &str = "not_started";
@@ -49,31 +46,13 @@ const ROLES: &[&str] = &[
     "artifactregistry.reader",
     "logging.viewer",
     "cloudbuild.builds.editor",
-    "compute.networkUser",
 ];
 /// What it needs only while this runs.
-const SETUP_ROLES: &[&str] = &["storage.admin", "artifactregistry.admin", "cloudsql.admin", "compute.networkAdmin", "servicenetworking.networksAdmin"];
-const APIS: &[&str] = &["run", "secretmanager", "iam", "artifactregistry", "logging", "cloudbuild", "storage", "sqladmin", "compute", "servicenetworking"];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Size {
-    Small,
-    Standard,
-}
-
-impl Size {
-    fn tier(self) -> (&'static str, u32) {
-        match self {
-            Self::Small => ("db-g1-small", 100),
-            Self::Standard => ("db-custom-1-3840", 200),
-        }
-    }
-}
+const SETUP_ROLES: &[&str] = &["storage.admin", "artifactregistry.admin"];
+const APIS: &[&str] = &["run", "secretmanager", "iam", "artifactregistry", "logging", "cloudbuild", "storage"];
 
 #[derive(Deserialize)]
 pub struct Request {
-    pub database: Size,
     #[serde(default)]
     pub registry_key: Option<String>,
 }
@@ -85,8 +64,8 @@ pub struct View {
     pub relay_images_configured: bool,
     /// The registry Relay's images are in hasn't given its key yet.
     pub needs_registry_key: bool,
-    /// There's no database server yet, so its size is still to choose.
-    pub needs_database: bool,
+    /// The shared database under App databases is saved.
+    pub database_configured: bool,
     pub project: Option<String>,
     pub region: Option<String>,
     pub allow_command: Option<String>,
@@ -147,7 +126,6 @@ struct Setup {
     http: reqwest::Client,
     settings_key: [u8; 32],
     by: Uuid,
-    size: Size,
 }
 
 type Step<T = ()> = Result<T, String>;
@@ -175,7 +153,7 @@ pub async fn view(pool: &PgPool, settings_key: &[u8; 32]) -> Step<View> {
         cloudflare_configured: crate::configuration::cloudflare_from_section(&hosting, false).is_some(),
         relay_images_configured: crate::relay_backend::images_set(pool, settings_key).await,
         needs_registry_key: set(&builds, "shipyard_registry_key").is_none(),
-        needs_database: google_databases::from_section(&hosting).is_none_or(|server| !server.has_private_address()),
+        database_configured: google_databases::server(pool, settings_key).await?.is_some(),
         project: google.as_ref().map(|google| google.project.clone()),
         region: google.as_ref().map(|google| google.region.clone()),
         google_configured: google.is_some(),
@@ -253,34 +231,9 @@ impl Setup {
         self.save(&config::HOSTING, &[("gcp_image_repository", &path)]).await
     }
 
-    /// The IPv4 address Nomi calls out from: the only one the database server opens to.
-    async fn own_address(&self) -> Step<String> {
-        let unknown = || "Nomi couldn't find out its own public address.".to_string();
-        let base = set(&self.section(&config::HOSTING).await?, "gcp_api_base").unwrap_or_else(|| ADDRESS_ECHO.to_string());
-        let http = reqwest::Client::builder().local_address(std::net::IpAddr::from([0, 0, 0, 0])).timeout(Duration::from_secs(15)).build().map_err(|_| unknown())?;
-        let said = http.get(format!("{}/cdn-cgi/trace", base.trim_end_matches('/'))).send().await.map_err(|_| unknown())?.text().await.map_err(|_| unknown())?;
-        let ip = said.lines().find_map(|line| line.strip_prefix("ip=")).and_then(|ip| ip.trim().parse::<std::net::Ipv4Addr>().ok());
-        ip.map(|ip| ip.to_string()).ok_or_else(unknown)
-    }
-
-    async fn database(&self, google: &CloudRunConfig, project_number: &str) -> Step {
-        let hosting = self.section(&config::HOSTING).await?;
-        if google_databases::from_section(&hosting).is_none_or(|server| !server.has_private_address()) {
-            let network = set(&hosting, "gcp_vpc_network").unwrap_or_else(|| DEFAULT_NETWORK.to_string());
-            let allowed_from = self.own_address().await?;
-            let client = CloudRunClient::new(&self.http, google);
-            client.ensure_private_network(&network, project_number).await.map_err(|e| format!("The private network {network}: {e}"))?;
-            let (tier, max_connections) = self.size.tier();
-            let password = new_password();
-            let spec = SqlSpec { name: SQL_SERVER, tier, max_connections, network: &network, allowed_from: &allowed_from, password: &password };
-            let server = client.ensure_sql(&spec).await.map_err(|e| format!("The database server {SQL_SERVER}: {e}"))?;
-            if !server.new {
-                client.set_sql_password(SQL_SERVER, &password).await.map_err(|e| format!("The database server {SQL_SERVER}: {e}"))?;
-            }
-            let admin = format!("postgres://postgres:{password}@{}:5432/postgres?sslmode=require", server.public);
-            self.save(&config::HOSTING, &[("gcp_sql_admin_url", &admin), ("gcp_sql_private_host", &server.private), ("gcp_vpc_network", &network)]).await?;
-        }
-        let server = google_databases::from_section(&self.section(&config::HOSTING).await?).ok_or("The database server's address can't be used.")?;
+    /// Apps and Relay live on the shared database; nothing is made here.
+    async fn database(&self) -> Step {
+        let server = google_databases::server(&self.pool, &self.settings_key).await?.ok_or(google_databases::NO_SERVER)?;
         let mut tried = 1;
         loop {
             match server.check().await {
@@ -325,7 +278,7 @@ impl Setup {
         self.at("registry").await?;
         self.registry(&google, &project_number).await.map_err(on("registry"))?;
         self.at("database").await?;
-        self.database(&google, &project_number).await.map_err(on("database"))?;
+        self.database().await.map_err(on("database"))?;
         self.at("relay").await?;
         self.relay().await.map_err(on("relay"))
     }
@@ -383,6 +336,9 @@ pub async fn start(pool: PgPool, http: reqwest::Client, settings_key: [u8; 32], 
     if !now.relay_images_configured {
         return incomplete("Add where Relay's images are under Relay first.");
     }
+    if !now.database_configured {
+        return incomplete(google_databases::NO_SERVER);
+    }
     if now.needs_registry_key && key.is_none() {
         return incomplete("Paste the registry's key.");
     }
@@ -397,7 +353,7 @@ pub async fn start(pool: PgPool, http: reqwest::Client, settings_key: [u8; 32], 
     .await
     .map_err(|_| internal("the setup couldn't be started".into()))?;
     if mine.rows_affected() == 1 {
-        let setup = Setup { pool: pool.clone(), http, settings_key, by, size: request.database };
+        let setup = Setup { pool: pool.clone(), http, settings_key, by };
         if let Some(key) = key {
             if let Err(why) = setup.save(&config::BUILD_RUNNER, &[("shipyard_registry_key", key)]).await {
                 let _ = record(&pool, FAILED, Some("registry"), Some(&why)).await;

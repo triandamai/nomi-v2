@@ -128,6 +128,38 @@ pub async fn sandboxes(State(state): State<AppState>, AuthClaims(claims): AuthCl
     Ok(Json(page))
 }
 
+#[derive(Serialize, FromRow)]
+pub struct SandboxProject {
+    pub project_id: Uuid,
+    pub project_name: String,
+    pub owner_email: Option<String>,
+    pub provider: String,
+    /// What its sandbox changed to last, and when.
+    pub state: String,
+    pub changed_at: DateTime<Utc>,
+    pub entries: i64,
+    pub problems: i64,
+}
+
+/// `GET /api/admin/logs/sandboxes/projects?q=&project=&problems=&page=`: each project in the sandbox
+/// log once, the latest first.
+pub async fn sandbox_projects(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Query(query): Query<LogQuery>) -> Result<Json<LogPage<SandboxProject>>, Refused> {
+    require_admin(&claims, AREA, "view")?;
+    page_of(
+        &state,
+        &query,
+        &format!(
+            "SELECT p.id AS project_id, p.name AS project_name, COALESCE(w.email, g.email) AS owner_email, last.provider, last.state, \
+                    last.created_at AS changed_at, n.entries, n.problems \
+             FROM (SELECT project_id, count(*) AS entries, count(error) AS problems, max(id) AS last_id FROM sandbox_events GROUP BY project_id) n \
+             JOIN sandbox_events last ON last.id = n.last_id JOIN projects p ON p.id = n.project_id {OWNER} \
+             WHERE {FOUND} AND (NOT $2 OR n.problems > 0) ORDER BY n.last_id DESC LIMIT $3 OFFSET $4"
+        ),
+    )
+    .await
+    .map(Json)
+}
+
 /// A turn's own problems. Carrying on after an approval has no turn id to record, so its problems
 /// are those the chat had without one while it ran.
 const ITS_PROBLEMS: &str = "(x.turn_job_id = t.id OR t.lane = 'approval' AND x.turn_job_id IS NULL AND x.session_id = t.session_id \

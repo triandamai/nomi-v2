@@ -43,10 +43,10 @@
 	});
 
 	const LOOK = {
-		ready: { kind: 'live', label: m.admin_cfg_relay_dev_status_ready, action: m.admin_cfg_relay_production_update },
-		creating: { kind: 'attention', label: m.admin_cfg_relay_production_setting_up, action: m.admin_cfg_relay_production_setting_up },
-		failed: { kind: 'failed', label: m.admin_cfg_relay_dev_status_failed, action: m.admin_retry },
-		not_provisioned: { kind: 'idle', label: m.admin_cfg_relay_production_not_set_up, action: m.admin_cfg_relay_production_set_up },
+		ready: { kind: 'live', label: m.admin_cfg_relay_dev_status_ready, action: m.admin_cfg_relay_dev_reprovision },
+		creating: { kind: 'attention', label: m.admin_cfg_relay_dev_status_creating, action: m.admin_cfg_relay_dev_provisioning },
+		failed: { kind: 'failed', label: m.admin_cfg_relay_dev_status_failed, action: m.admin_cfg_relay_dev_retry },
+		not_provisioned: { kind: 'idle', label: m.admin_cfg_relay_dev_status_not_provisioned, action: m.admin_cfg_relay_dev_provision },
 	} as const;
 
 	const look = $derived(LOOK[status?.state ?? 'not_provisioned']);
@@ -71,7 +71,7 @@
 	);
 </script>
 
-<div class="flex flex-col gap-3 border-t border-border pt-4" aria-busy={!status && !unreadable}>
+<div role="region" aria-label={m.admin_cfg_relay_production_title()} class="flex flex-col gap-3 border-t border-border pt-4" aria-busy={!status && !unreadable}>
 	<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3 sm:flex-row sm:items-start sm:justify-between">
 		<div class="flex min-w-0 flex-1 flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-2">

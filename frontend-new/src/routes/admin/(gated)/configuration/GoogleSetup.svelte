@@ -5,7 +5,6 @@
 	import { m } from '$lib/paraglide/messages';
 	import type { GoogleSetupStatus, GoogleSetupStep } from '$lib/admin/api';
 	import Notice from '$lib/ds/admin/Notice.svelte';
-	import Select from '$lib/ds/admin/Select.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Dialog from '$lib/ds/overlays/Dialog.svelte';
@@ -22,7 +21,6 @@
 	let starting = $state(false);
 	let asking = $state(false);
 	let refused = $state<string | null>(null);
-	let size = $state('small');
 	let registryKey = $state('');
 	let copied = $state<'allow' | 'revoke' | null>(null);
 
@@ -41,7 +39,7 @@
 		const response = await fetch(ENDPOINT, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ database: size, registry_key: registryKey }),
+			body: JSON.stringify({ registry_key: registryKey }),
 		}).catch(() => null);
 		const answer = (await response?.json().catch(() => null)) as GoogleSetupStatus | { error?: string } | null;
 		if (response?.ok && answer && 'state' in answer) {
@@ -68,8 +66,8 @@
 	});
 
 	const LOOK = {
-		not_started: { kind: 'idle', label: m.admin_cfg_relay_production_not_set_up, action: m.admin_google_setup_action },
-		running: { kind: 'attention', label: m.admin_cfg_relay_production_setting_up, action: m.admin_cfg_relay_production_setting_up },
+		not_started: { kind: 'idle', label: m.admin_google_setup_idle, action: m.admin_google_setup_action },
+		running: { kind: 'attention', label: m.admin_google_setup_running, action: m.admin_google_setup_running },
 		ready: { kind: 'live', label: m.admin_cfg_check_ready, action: m.admin_google_setup_again },
 		failed: { kind: 'failed', label: m.admin_google_setup_stopped, action: m.admin_google_setup_continue },
 	} as const;
@@ -97,14 +95,12 @@
 				? m.admin_google_setup_needs_google()
 				: !status.cloudflare_configured
 					? m.admin_google_setup_needs_cloudflare()
-					: !status.relay_images_configured
-						? m.admin_google_setup_needs_relay()
-						: null,
+					: !status.database_configured
+						? m.admin_google_setup_needs_database()
+						: !status.relay_images_configured
+							? m.admin_google_setup_needs_relay()
+							: null,
 	);
-	const sizes = $derived([
-		{ value: 'small', label: m.admin_google_setup_size_small() },
-		{ value: 'standard', label: m.admin_google_setup_size_standard() },
-	]);
 	const canStart = $derived(!!status && !missing && status.state !== 'running' && !starting && (!status.needs_registry_key || registryKey.trim() !== ''));
 </script>
 
@@ -170,22 +166,15 @@
 					{@render command('revoke', status.revoke_command)}
 				</div>
 			{/if}
-			{#if status.needs_registry_key || status.needs_database}
-				<div class="grid gap-4 sm:grid-cols-2">
-					{#if status.needs_registry_key}
-						<TextField
-							label={m.admin_google_setup_registry_key()}
-							type="password"
-							bind:value={registryKey}
-							helper={m.admin_google_setup_registry_key_hint()}
-							autocomplete="off"
-							mono
-						/>
-					{/if}
-					{#if status.needs_database}
-						<Select label={m.admin_google_setup_size()} options={sizes} value={size} onchange={(next) => (size = next)} helper={m.admin_google_setup_size_hint()} />
-					{/if}
-				</div>
+			{#if status.needs_registry_key}
+				<TextField
+					label={m.admin_google_setup_registry_key()}
+					type="password"
+					bind:value={registryKey}
+					helper={m.admin_google_setup_registry_key_hint()}
+					autocomplete="off"
+					mono
+				/>
 			{/if}
 			{#if refused}
 				<Notice kind="error" text={refused} />

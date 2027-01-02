@@ -482,7 +482,7 @@ export type GoogleSetupStatus = {
 	cloudflare_configured: boolean;
 	relay_images_configured: boolean;
 	needs_registry_key: boolean;
-	needs_database: boolean;
+	database_configured: boolean;
 	project: string | null;
 	region: string | null;
 	allow_command: string | null;
@@ -886,6 +886,18 @@ export type SandboxEntry = {
 	attempts: number;
 	error: string | null;
 	created_at: string;
+};
+
+/** A project in the sandbox log: what its sandbox changed to last, and how much there is to read. */
+export type SandboxProject = {
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	provider: string;
+	state: string;
+	changed_at: string;
+	entries: number;
+	problems: number;
 };
 
 export type TurnProblem = { kind: 'no_answer' | 'cut_off' | 'hand_off' | 'retried'; agent: string; model: string | null; detail: string };

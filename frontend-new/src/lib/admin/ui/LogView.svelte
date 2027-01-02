@@ -29,10 +29,14 @@
 		problem?: Problem;
 		/** `none` when the log sits inside a page that has its own header. */
 		heading?: 'page' | 'none';
+		/** A page inside another: back to its list. */
+		back?: { href: string; label: string };
+		/** `project` when it's one project's page already, so there's nothing to search for. */
+		scope?: 'all' | 'project';
 		/** What else the address keeps on every link and search (that page's tab). */
 		keep?: Record<string, string>;
 	};
-	let { title, intro, path, query, problems, rows = [], page = 1, more = false, problem, heading = 'page', keep = {} }: Props = $props();
+	let { title, intro, path, query, problems, rows = [], page = 1, more = false, problem, heading = 'page', back, scope = 'all', keep = {} }: Props = $props();
 
 	const language = getLocale();
 	const zone = timeZone(() => null);
@@ -56,14 +60,18 @@
 </script>
 
 {#if heading === 'page'}
-	<PageHeader {title} {intro} />
+	<PageHeader {title} {intro} {back} />
 {/if}
 
-<FilterBar label={m.admin_logs_search()} placeholder={m.admin_logs_search_placeholder()} bind:query={typed} submitLabel={m.admin_logs_search_submit()} keep={problems ? { ...keep, problems: 'true' } : keep}>
-	{#snippet filters()}
-		<Button label={problems ? m.admin_logs_everything() : m.admin_logs_problems()} variant="secondary" href={at({ problems: !problems })} />
-	{/snippet}
-</FilterBar>
+{#snippet narrow()}
+	<Button label={problems ? m.admin_logs_everything() : m.admin_logs_problems()} variant="secondary" href={at({ problems: !problems })} />
+{/snippet}
+
+{#if scope === 'project'}
+	<div class="flex">{@render narrow()}</div>
+{:else}
+	<FilterBar label={m.admin_logs_search()} placeholder={m.admin_logs_search_placeholder()} bind:query={typed} submitLabel={m.admin_logs_search_submit()} keep={problems ? { ...keep, problems: 'true' } : keep} filters={narrow} />
+{/if}
 
 {#if problem}
 	<LoadFailed title={m.admin_logs_failed()} {problem} />
