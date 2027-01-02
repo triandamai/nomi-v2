@@ -309,7 +309,7 @@ fn fitting(picture: image::DynamicImage, longest_side: u32) -> image::DynamicIma
     if picture.width().max(picture.height()) > longest_side { picture.thumbnail(longest_side, longest_side) } else { picture }
 }
 
-fn jpeg_of(picture: &image::DynamicImage, quality: u8) -> Option<Vec<u8>> {
+pub(crate) fn jpeg_of(picture: &image::DynamicImage, quality: u8) -> Option<Vec<u8>> {
     let mut jpeg = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality).encode_image(&picture.to_rgb8()).ok().map(|_| jpeg)
 }

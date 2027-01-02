@@ -6,12 +6,13 @@ use nomi_agent_core::brand_kit;
 use nomi_agent_core::build_flow::{app_exists, build_first_project, facts};
 use nomi_agent_core::design_library::{choose, choose_looks, picture_name, DesignLibrary, DesignNote, Wanted, SCREENS, SUBJECTS};
 use nomi_agent_core::what_was_asked::named_style;
+use nomi_agent_core::mcp_ops::is_reference_site;
 use nomi_agent_core::project_name::{IN_ENGLISH, MAIN_SCREEN, MOST_OTHER_SCREENS, OTHER_SCREENS, SUBJECT};
 use nomi_agent_core::ToolMedia;
 use nomi_craft_skills::named_style::Style;
 
 use crate::pictures::can_be_made;
-use nomi_agent_core::prompts::{DESIGN_NEEDS_OWN_PICTURES, DESIGN_PICTURES_FOLLOW, DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
+use nomi_agent_core::prompts::{DESIGNS_ARE_IN_HAND, DESIGN_NEEDS_OWN_PICTURES, DESIGN_PICTURES_FOLLOW, DESIGNS_FOR_THE_LAYOUT_ONLY, DESIGNS_TO_LEARN_FROM, DESIGN_THE_APP_KEEPS};
 
 const TO_PICK_FROM: usize = 3;
 const LAYOUT_LINES: [&str; 2] = ["Layout:", "Worth learning:"];
@@ -114,6 +115,18 @@ async fn has_own_brand(conn: &mut PgConnection, project_id: Uuid) -> Result<bool
 async fn may_be_given(conn: &mut PgConnection, session_id: Uuid, project_id: Uuid) -> Result<bool, sqlx::Error> {
     let already_given: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM project_designs WHERE project_id = $1)").bind(project_id).fetch_one(&mut *conn).await?;
     Ok(!already_given && !app_exists(&mut *conn, project_id).await? && facts(conn, session_id).await?.approved_version.is_none())
+}
+
+pub async fn in_hand(conn: &mut PgConnection, session_id: Uuid, call: &Value) -> Result<Option<&'static str>, sqlx::Error> {
+    if !call["server"].as_str().is_some_and(is_reference_site) {
+        return Ok(None);
+    }
+    let builds_from_them: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM project_designs d JOIN projects p ON p.id = d.project_id WHERE p.session_id = $1 AND p.status <> 'ready')")
+            .bind(session_id)
+            .fetch_one(conn)
+            .await?;
+    Ok(builds_from_them.then_some(DESIGNS_ARE_IN_HAND))
 }
 
 fn looks<'a>(designs: &'a [DesignNote], wanted: Wanted, style: Option<Style>) -> (String, Vec<&'a DesignNote>) {

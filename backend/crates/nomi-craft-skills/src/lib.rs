@@ -129,6 +129,11 @@ const CANONICAL_ORDER: &[&str] = &[
     "taste",
     "minimalist",
     "professional",
+    "elegant",
+    "bold",
+    "futuristic",
+    "soft",
+    "editorial",
     "design-system",
     "writing",
     "accessibility",
@@ -206,6 +211,11 @@ fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> 
             "product-showcase" => ctx.is_landing_or_media || matches_any(ctx.request_text, SHOWCASE_KEYWORDS),
             "minimalist" => ctx.style == Some(Style::Minimalist) && !ctx.has_approved_design,
             "professional" => ctx.style == Some(Style::Professional) && !ctx.has_approved_design,
+            "elegant" => ctx.style == Some(Style::Elegant) && !ctx.has_approved_design,
+            "bold" => ctx.style == Some(Style::Bold) && !ctx.has_approved_design,
+            "futuristic" => ctx.style == Some(Style::Futuristic) && !ctx.has_approved_design,
+            "soft" => ctx.style == Some(Style::Soft) && !ctx.has_approved_design,
+            "editorial" => ctx.style == Some(Style::Editorial) && !ctx.has_approved_design,
             "build-from-design" => ctx.has_approved_design,
             "feedback-loop" => ctx.is_revision || matches_any(ctx.request_text, FEEDBACK_KEYWORDS),
             _ => false,
@@ -241,7 +251,7 @@ mod tests {
 
     #[test]
     fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
-        assert_eq!(SKILLS.len(), 14);
+        assert_eq!(SKILLS.len(), 19);
         let mut seen = HashSet::new();
         for skill in SKILLS {
             let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
@@ -505,6 +515,13 @@ mod tests {
     }
 
     #[test]
+    fn product_shots_are_never_tilted() {
+        let showcase = SKILLS.iter().find(|skill| skill.name == "product-showcase").unwrap().text;
+        assert!(showcase.contains("Never tilt"));
+        assert!(!showcase.contains("subtle tilt"));
+    }
+
+    #[test]
     fn no_skill_offers_a_quirky_display_font_by_name() {
         for skill in SKILLS {
             for font in ["Bricolage", "Space Grotesk", "Syne", "Anybody", "Gabarito"] {
@@ -552,6 +569,36 @@ mod tests {
             assert!(style.contains(part), "{part} is missing: {style}");
         }
         for brand in ["Supabase", "Anthropic", "Fresha", "Granola", "Notion"] {
+            assert!(!style.contains(brand), "{brand} is someone else's brand");
+        }
+        assert!(style.len() < 3_800, "{} bytes", style.len());
+    }
+
+    #[test]
+    fn the_four_styles_from_real_picks_reach_koda_and_sora_only_when_asked_for() {
+        for (style, skill, other) in [(Style::Bold, "bold", "futuristic"), (Style::Futuristic, "futuristic", "bold"), (Style::Soft, "soft", "editorial"), (Style::Editorial, "editorial", "soft")] {
+            let asked = CraftContext { style: Some(style), ..minimalist_ctx(Audience::Koda) };
+            assert!(names(&asked).contains(&skill) && !names(&asked).contains(&other) && !names(&asked).contains(&"minimalist"));
+            assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&skill));
+            assert!(!names(&CraftContext { style: None, ..asked }).contains(&skill));
+            assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&skill), "an approved design decides how the app looks");
+        }
+    }
+
+    #[test]
+    fn the_elegant_style_reaches_koda_and_sora_only_when_asked_for() {
+        let asked = CraftContext { style: Some(Style::Elegant), ..minimalist_ctx(Audience::Koda) };
+        assert!(names(&asked).contains(&"elegant") && !names(&asked).contains(&"minimalist"));
+        assert!(!names(&minimalist_ctx(Audience::Koda)).contains(&"elegant"));
+        assert!(!names(&CraftContext { style: None, ..asked }).contains(&"elegant"));
+        assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&"elegant"), "an approved design decides how the app looks");
+        assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&"elegant"));
+        let rendered = render_for_brief(&asked);
+        let style = rendered.split("# Elegant\n").nth(1).expect("the style is there").split("\n# ").next().unwrap();
+        for part in ["One thing leads", "20-90 words", "thick and thin strokes", "neutral grey", "Black with gold", "never hide a price", "accessibility"] {
+            assert!(style.contains(part), "{part} is missing: {style}");
+        }
+        for brand in ["Everlane", "Rosewood", "Oura", "Leica", "Loewe", "Kopi Kenangan", "Heatherwick"] {
             assert!(!style.contains(brand), "{brand} is someone else's brand");
         }
         assert!(style.len() < 3_800, "{} bytes", style.len());

@@ -1,0 +1,1 @@
+ALTER TABLE app_pictures ADD COLUMN cut_out BOOLEAN NOT NULL DEFAULT false;
