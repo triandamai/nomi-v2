@@ -12,6 +12,7 @@ const STEPS_BETWEEN_SHADES: [u8; 3] = [1, 2, 4];
 const WEAKEST_GROUND: f32 = 90.0;
 const LEAST_GROUND_ON_THE_EDGE: f32 = 0.5;
 const SURELY_GROUND: f32 = 0.88;
+const GROUND_IN_THE_SHADE: f32 = 0.5;
 const SURELY_SUBJECT: f32 = 0.1;
 const SPILL_REACHES: u32 = 90;
 const LEAST_SUBJECT: f32 = 0.02;
@@ -85,7 +86,7 @@ fn lifted(picture: &RgbImage) -> Option<RgbaImage> {
     let mut pixels = Vec::with_capacity(count * 4);
     let mut kept = 0.0;
     for at in 0..count {
-        let seen = if loose[at] { (1.0 - share[at] / SURELY_GROUND).clamp(0.0, 1.0) } else { 1.0 };
+        let seen = if loose[at] || (near[at] && share[at] > SURELY_SUBJECT) { (1.0 - share[at] / SURELY_GROUND).clamp(0.0, 1.0) } else { 1.0 };
         kept += seen;
         let own = match seen {
             0.0 => [0.0; 3],
@@ -134,7 +135,7 @@ fn touched_by_ground(share: &[f32], width: u32, height: u32) -> Vec<bool> {
 
 fn near_the_ground(share: &[f32], width: u32, height: u32) -> Vec<bool> {
     let reach = (width.max(height) / SPILL_REACHES).max(2);
-    let mut steps: Vec<u32> = share.iter().map(|share| if *share >= SURELY_GROUND { 0 } else { u32::MAX }).collect();
+    let mut steps: Vec<u32> = share.iter().map(|share| if *share >= GROUND_IN_THE_SHADE { 0 } else { u32::MAX }).collect();
     let mut next: VecDeque<usize> = (0..share.len()).filter(|at| steps[*at] == 0).collect();
     while let Some(at) = next.pop_front() {
         for other in beside(at, width, height) {
@@ -236,6 +237,36 @@ mod tests {
         let cut = opened(&cut_out(&png(shadow), SQUARE, usize::MAX).unwrap());
         let Rgba([red, green, blue, alpha]) = *cut.get_pixel(cut.width() / 2, cut.height() - 8);
         assert!(red.max(green).max(blue) < 30 && (80..180).contains(&alpha), "{red} {green} {blue} {alpha}");
+    }
+
+    #[test]
+    fn the_shaded_ground_behind_a_woven_seat_is_gone() {
+        let cane = [200, 150, 90];
+        let seat = RgbImage::from_fn(200, 200, |x, y| match (x, y) {
+            (40..160, 40..160) => match ((x - 40) % 12, (y - 40) % 12) {
+                (4..=8, 4..=8) => Rgb([20, 204, 56]),
+                (3..=9, 3..=9) => Rgb([110, 177, 73]),
+                _ => Rgb(cane),
+            },
+            _ => Rgb(GREEN),
+        });
+        let cut = opened(&cut_out(&png(seat), SQUARE, usize::MAX).unwrap());
+        let green = cut.pixels().filter(|pixel| pixel[3] > BARELY_SEEN && i16::from(pixel[1]) > i16::from(pixel[0].max(pixel[2])) + 12).count();
+        assert_eq!(green, 0);
+        assert!(cut.get_pixel(6, 6)[3] < 110, "a hole lets the page through: {:?}", cut.get_pixel(6, 6));
+        assert_eq!(*cut.get_pixel(0, 0), Rgba([200, 150, 90, 255]));
+    }
+
+    #[test]
+    fn a_bright_spot_on_something_green_does_not_open_the_rest_of_it() {
+        let leaf = RgbImage::from_fn(200, 200, |x, y| match (x, y) {
+            (98..102, 98..102) => Rgb([40, 190, 50]),
+            (60..140, 60..140) => Rgb([40, 120, 50]),
+            (40..160, 40..160) => Rgb([240, 240, 240]),
+            _ => Rgb(GREEN),
+        });
+        let cut = opened(&cut_out(&png(leaf), SQUARE, usize::MAX).unwrap());
+        assert_eq!(*cut.get_pixel(30, 30), Rgba([40, 120, 50, 255]));
     }
 
     #[test]
