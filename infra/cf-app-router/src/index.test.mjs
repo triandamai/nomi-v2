@@ -192,6 +192,7 @@ describe('cf-app-router fetch handler', () => {
 			assert.equal(seen[0].redirect, 'manual');
 			assert.equal(seen[0].headers.get('x-forwarded-host'), `dev-${token}.nomiapp.web.id`);
 			assert.equal(seen[0].headers.get('x-nomi-router'), 'live-key');
+			assert.equal(seen[0].headers.get('x-nomi-opened'), `dev-${token}.nomiapp.web.id`);
 			assert.equal(seen[0].headers.get('x-forwarded-for'), '203.0.113.7');
 		});
 
