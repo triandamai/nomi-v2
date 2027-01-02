@@ -540,6 +540,14 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn huge_tight_letters_are_measured_by_their_ink() {
+        let title = |under: &str| format!("<h1 style='margin:0;font:900 120px/.76 Arial;text-transform:uppercase'>Sablon</h1><p style='margin:{under};font:20px/1.3 Arial'>Satuan sampai partai besar</p>");
+        let server = app(&[("/rapat", 200, &title("0")), ("/tabrak", 200, &title("-60px 0 0"))]).await;
+        let Some(looks) = visit(&server, &["/rapat", "/tabrak"], 0).await else { return };
+        assert_eq!(looks.iter().map(|look| look.layout.on_each_other.len()).collect::<Vec<_>>(), [0, 1], "{looks:#?}");
+    }
+
+    #[tokio::test]
     async fn a_list_without_room_is_seen() {
         let rows = "<p style='height:44px'>Kopi hitam</p>".repeat(6);
         let panel = |high: u32| format!("<div class='box inside' style='display:flex;flex-direction:column;height:{high}px'><h2>Pesanan</h2><div class='daftar' style='flex:1;min-height:0;overflow-y:auto'>{rows}</div><button>Bayar</button></div>");

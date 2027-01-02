@@ -18,6 +18,7 @@
     const READABLE = 4.5;
     const READABLE_WHEN_LARGE = 3;
     const LARGE = 24;
+    const TALL_LETTERS = 40;
     const LARGE_WHEN_BOLD = 18.66;
     const BOLD = 700;
     const LETTERS_OR_NUMBERS = /[\p{L}\p{N}]/u;
@@ -94,7 +95,7 @@
         }
         for (const whole of rows) {
             const seen = cut(whole, window_on(el));
-            if (seen.right - seen.left > 2 && seen.bottom - seen.top > 2) texts.push({ el, whole, seen, says: `"${short(node.data)}"` });
+            if (seen.right - seen.left > 2 && seen.bottom - seen.top > 2) texts.push({ el, whole, seen, letters: node.data.trim(), says: `"${short(node.data)}"` });
         }
     }
     const controls = [...document.querySelectorAll(`button, ${FIELDS}`)].filter((el) => shown(el) && place(el).width > 2 && place(el).height > 2 && (drawn(el).left || el.matches(FIELDS)));
@@ -134,8 +135,18 @@
     }
 
     const layer = remembered((el) => (!el ? null : floats(el) || css(el).position === 'sticky' ? el : layer(el.parentElement)));
+    const ruler = document.createElement('canvas').getContext('2d');
+    const inked = (line) => {
+        if (!line.letters || parseFloat(css(line.el).fontSize) < TALL_LETTERS) return line;
+        const { fontStyle, fontWeight, fontSize, fontFamily, textTransform } = css(line.el);
+        ruler.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+        const written = ruler.measureText(textTransform === 'uppercase' ? line.letters.toUpperCase() : line.letters);
+        const top = line.whole.top + written.fontBoundingBoxAscent - written.actualBoundingBoxAscent;
+        const bottom = line.whole.bottom - written.fontBoundingBoxDescent + written.actualBoundingBoxDescent;
+        return { ...line, seen: cut(line.seen, { ...EVERYWHERE, top, bottom }) };
+    };
     const overlaps = new Set();
-    const lines = [...texts, ...controlled].sort((a, b) => a.seen.top - b.seen.top);
+    const lines = [...texts.map(inked), ...controlled].sort((a, b) => a.seen.top - b.seen.top);
     for (let i = 0; i < lines.length && overlaps.size < MOST_NAMED; i++) {
         for (let j = i + 1; j < lines.length && lines[j].seen.top < lines[i].seen.bottom; j++) {
             const [a, b] = [lines[i], lines[j]];
