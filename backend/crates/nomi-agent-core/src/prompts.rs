@@ -856,7 +856,7 @@ pub const KODA_BRIEF_STARTER_PARTS: &str = "Taken from the starter's own files, 
 Import by name from the part's folder: `import { Button } from '#lib/components/ui/button/index.ts'`. In [ ] is the size, space and look a part \
 already has: don't add the same space around it, and change it with `class` on the part. In ( ) is what it takes besides the attributes of its element. \
 Their packages are installed (bits-ui, @lucide/svelte, svelte-sonner, mode-watcher, tailwind-variants, tw-animate-css), and src/routes/+layout.svelte \
-already shows toasts and follows light and dark.";
+already shows toasts and opens in the light colours for everyone. Add a dark version with a switch only when they ask for one.";
 
 pub const SORA_FIRST_SET_ASKED: &str = "# What the person asked for in this chat, the newest last";
 

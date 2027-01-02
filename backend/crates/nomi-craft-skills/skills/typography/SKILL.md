@@ -25,7 +25,7 @@ Set clear hierarchy with few typefaces, disciplined scale steps and clean numeri
 
 ## Line-height, tracking and measure
 - Unitless `line-height`: from `48px` up `0.9-1.1`, smaller headings `1.2-1.3`, body `1.5-1.6`. A size class (`text-7xl`) brings its own line height and wins: write `leading-[0.9]` beside it.
-- Tracking: `-0.01em` to `-0.02em` at `24px+`; `0` on body; `+0.04em` to `+0.06em` on small uppercase labels (`<= 13px`).
+- Tracking: `-0.01em` to `-0.02em` at `24px+`, never tighter than `-0.03em` or letters touch; `0` on body; `+0.04em` to `+0.06em` on small uppercase labels (`<= 13px`).
 - Cap long-form prose at `60-75ch`. Keep UI text start-aligned; never justify UI paragraphs.
 
 ## Numbers, wrapping and mobile inputs

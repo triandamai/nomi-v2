@@ -22,7 +22,7 @@ One strong colour, or one photo of the work, fills the whole screen and one huge
 
 ## Letters
 - One heavy face with a voice for the huge line: condensed and tall (Anton, Big Shoulders) or wide and heavy (Archivo at 125% width). One plain sans for the rest; Archivo can do both.
-- Set it tight: line height 0.75-1, letter spacing -1 to -4%. For a line from edge to edge, measure its width and set the size from that, also when the window changes.
+- Set it tight: line height 0.75-1, letter spacing -1 to -3%. For a line from edge to edge, measure its width and set the size from that, also when the window changes.
 
 ## Photos and colour
 - Two strong colours from the subject itself do the work, one for the field and one for the letters, such as near-white on ink red. Near-black and one light grey ground are the rest. Measure the contrast; small text needs 4.5:1.

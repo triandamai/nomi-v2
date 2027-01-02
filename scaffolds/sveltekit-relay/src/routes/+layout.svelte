@@ -7,6 +7,6 @@
 	let { children }: LayoutProps = $props();
 </script>
 
-<ModeWatcher />
+<ModeWatcher defaultMode="light" />
 <Toaster />
 {@render children()}

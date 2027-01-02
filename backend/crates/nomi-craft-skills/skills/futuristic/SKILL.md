@@ -26,7 +26,7 @@ A dark, quiet page with one light in it. The light falls on the real product, an
 - On the first screen the light may come up once in about a second; then it stays still.
 
 ## Letters
-- A clean, slightly wide sans in regular weight, 56-84 px on a laptop, line height about 1.05, letter spacing -3 to -5%: Sora, Geist, Onest, Instrument Sans. Near-white.
+- A clean, slightly wide sans in regular weight, 56-84 px on a laptop, line height about 1.05, letter spacing -2 to -3%: Sora, Geist, Onest, Instrument Sans. Near-white.
 - One monospace such as Geist Mono only for real facts: range, weight, days, price.
 
 ## Photos
