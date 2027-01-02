@@ -19,6 +19,8 @@ pub struct State {
     pub failures: Vec<(String, String, u16)>,
     /// List pages this many keys at a time.
     pub page_size: usize,
+    /// When set, `POST ?delete` returns an empty 200 body (triggering SDK `ResponseError`).
+    pub batch_delete_bad_response: bool,
     pub requests: Vec<String>,
 }
 
@@ -165,6 +167,9 @@ impl Respond for Responder {
                     ))
             }
             "POST" if param("delete").is_some() => {
+                if state.batch_delete_bad_response {
+                    return ResponseTemplate::new(200).set_body_string("");
+                }
                 let body = String::from_utf8_lossy(&request.body).to_string();
                 for part in body.split("<Key>").skip(1) {
                     if let Some(k) = part.split("</Key>").next() {

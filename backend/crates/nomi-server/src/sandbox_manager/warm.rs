@@ -94,7 +94,11 @@ impl SandboxManager {
 
     async fn make_or_drop(&self, id: Uuid, starter: &Starter) -> bool {
         let Err(why) = self.make_warm(id, starter).await else { return true };
-        tracing::warn!(warm = %id, why = %self.redact(&why), "sandbox: making one ahead failed");
+        if why == "the starts left are kept for projects" {
+            tracing::debug!(warm = %id, why = %why, "sandbox: making one ahead deferred");
+        } else {
+            tracing::warn!(warm = %id, why = %self.redact(&why), "sandbox: making one ahead failed");
+        }
         let dropped = async {
             let mut conn = self.pool.acquire().await?;
             throw_away(&mut conn, &[id]).await

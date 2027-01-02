@@ -174,23 +174,29 @@ impl BlobStore {
     pub async fn get_bytes(&self, key: &str) -> Result<Option<Vec<u8>>, BlobError> {
         match self {
             BlobStore::S3(s3) => {
-                let result = s3.client.get_object().bucket(&s3.bucket).key(key).send().await;
-                let output = match result {
-                    Ok(output) => output,
-                    Err(aws_sdk_s3::error::SdkError::ServiceError(e)) if e.err().is_no_such_key() => return Ok(None),
-                    Err(e) => {
-                        tracing::error!(bucket = %s3.bucket, %key, error = ?e, "S3 get_bytes failed");
-                        return Err(BlobError::S3(format!("S3 get_bytes failed for bucket '{}' key '{}': {e}", s3.bucket, key)));
+                for attempt in 0..2 {
+                    let result = s3.client.get_object().bucket(&s3.bucket).key(key).send().await;
+                    let output = match result {
+                        Ok(output) => output,
+                        Err(aws_sdk_s3::error::SdkError::ServiceError(e)) if e.err().is_no_such_key() => return Ok(None),
+                        Err(e) => {
+                            tracing::error!(bucket = %s3.bucket, %key, error = ?e, "S3 get_bytes failed");
+                            return Err(BlobError::S3(format!("S3 get_bytes failed for bucket '{}' key '{}': {e}", s3.bucket, key)));
+                        }
+                    };
+                    match output.body.collect().await {
+                        Ok(b) => return Ok(Some(b.into_bytes().to_vec())),
+                        Err(e) if attempt == 0 => {
+                            tracing::warn!(bucket = %s3.bucket, %key, error = ?e, "S3 get_bytes body stream failed; retrying once");
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        }
+                        Err(e) => {
+                            tracing::error!(bucket = %s3.bucket, %key, error = ?e, "S3 get_bytes failed reading body stream");
+                            return Err(BlobError::S3(format!("S3 get_bytes failed reading body for key '{}': {e}", key)));
+                        }
                     }
-                };
-                let bytes = match output.body.collect().await {
-                    Ok(b) => b.into_bytes(),
-                    Err(e) => {
-                        tracing::error!(bucket = %s3.bucket, %key, error = ?e, "S3 get_bytes failed reading body stream");
-                        return Err(BlobError::S3(format!("S3 get_bytes failed reading body for key '{}': {e}", key)));
-                    }
-                };
-                Ok(Some(bytes.to_vec()))
+                }
+                unreachable!()
             }
             BlobStore::Disk(root) => match tokio::fs::read(root.join(key)).await {
                 Ok(bytes) => Ok(Some(bytes)),
@@ -628,11 +634,22 @@ async fn delete_s3_prefix(s3: &S3Config, prefix: &str) -> Result<(), BlobError> 
             .send()
             .await
             .map_err(|e| BlobError::S3(e.to_string()))?;
-        let ids: Vec<ObjectIdentifier> =
-            page.contents().iter().filter_map(|o| o.key()).filter_map(|k| ObjectIdentifier::builder().key(k).build().ok()).collect();
-        if !ids.is_empty() {
+        let keys: Vec<String> = page.contents().iter().filter_map(|o| o.key().map(str::to_string)).collect();
+        if !keys.is_empty() {
+            let ids: Vec<ObjectIdentifier> = keys.iter().filter_map(|k| ObjectIdentifier::builder().key(k).build().ok()).collect();
             let delete = Delete::builder().set_objects(Some(ids)).quiet(true).build().map_err(|e| BlobError::S3(e.to_string()))?;
-            s3.client.delete_objects().bucket(&s3.bucket).delete(delete).send().await.map_err(|e| BlobError::S3(e.to_string()))?;
+            if let Err(e) = s3.client.delete_objects().bucket(&s3.bucket).delete(delete).send().await {
+                tracing::warn!(bucket = %s3.bucket, %prefix, count = keys.len(), error = ?e, "S3 batch delete_objects failed; falling back to per-object delete");
+                for key in &keys {
+                    s3.client
+                        .delete_object()
+                        .bucket(&s3.bucket)
+                        .key(key)
+                        .send()
+                        .await
+                        .map_err(|err| BlobError::S3(err.to_string()))?;
+                }
+            }
         }
         match page.next_continuation_token() {
             Some(next) if page.is_truncated().unwrap_or(false) => token = Some(next.to_string()),
