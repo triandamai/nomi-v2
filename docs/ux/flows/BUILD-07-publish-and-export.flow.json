@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "BUILD-07",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2027-01-02T14:39:32.686Z",
+  "capturedAt": "2027-01-02T15:55:17.003Z",
   "sections": [
     {
       "id": "build-07-main",
@@ -17,7 +17,9 @@
         "build-07-steps",
         "build-07-steps-mobile",
         "build-07-hosting",
-        "build-07-hosting-mobile"
+        "build-07-hosting-mobile",
+        "build-07-failed",
+        "build-07-failed-mobile"
       ]
     }
   ],
@@ -159,6 +161,40 @@
       }
     },
     {
+      "id": "build-07-failed",
+      "name": "11 · A publish that failed",
+      "x": 2840,
+      "y": 1880,
+      "width": 1280,
+      "height": 800,
+      "state": "error",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "It stays in the chat where it happened, and newer messages come below it.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-failed-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-failed-light.webp"
+      }
+    },
+    {
+      "id": "build-07-failed-mobile",
+      "name": "12 · A failed publish on a phone",
+      "x": 4260,
+      "y": 1880,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "It scrolls away with the rest of the chat.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-failed-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-failed-mobile-light.webp"
+      }
+    },
+    {
       "id": "build-07-hosting",
       "name": "9 · Hosting map",
       "x": 2840,
@@ -228,6 +264,15 @@
       "fromSide": "bottom",
       "toSide": "top",
       "label": "Can’t be read",
+      "kind": "branch"
+    },
+    {
+      "id": "build-07-e5",
+      "fromFrameId": "build-07-steps",
+      "toFrameId": "build-07-failed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "It fails",
       "kind": "branch"
     }
   ]

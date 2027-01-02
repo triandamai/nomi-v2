@@ -3363,6 +3363,7 @@
 	"pb_restore": "Restore #{number}",
 	"pb_failed_said_live": "Publishing stopped at the {step} step. Your live site is still deploy #{number}; nothing changed for customers.",
 	"pb_failed_first": "Publishing stopped at the {step} step. Nothing is live yet.",
+	"pb_failed_past": "Publishing stopped at the {step} step.",
 	"pb_build_failed": "Build failed",
 	"pb_failed_meta": "deploy #{number} · {step} step · {elapsed}",
 	"pb_fix_it": "Fix it",

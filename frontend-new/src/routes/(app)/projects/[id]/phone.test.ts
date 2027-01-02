@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DeployOverview, PublishRow } from '$lib/adapters/api';
 import type { TreeEntry } from '$lib/projects/code';
-import { failedPublish, phoneTree, publishPill, runningPublish, settledLive } from './phone';
+import { failedPublish, failureOfPublish, phoneTree, publishMoments, publishPill, runningPublish, settledLive } from './phone';
 
 // The phone workspace's own logic (Mobile Build contract): the publish pill per role, the failed
 // publish's card (G3, G8), the publish that went live while it was open, and Code's tree.
@@ -100,6 +100,33 @@ describe('a failed publish', () => {
 	it('is gone once a newer publish runs or succeeded', () => {
 		expect(failedPublish(overview([row({ id: 'p3', version: 3, status: 'running' }), row({ id: 'p2', version: 2, status: 'failed' })]))).toBeNull();
 		expect(failedPublish(overview([row({ id: 'p1', is_live: true })]))).toBeNull();
+	});
+});
+
+describe('publishes in the chat', () => {
+	const first = row({ id: 'p1', version: 1, status: 'failed', finished_at: '2026-11-18T08:18:41Z' });
+	const second = row({ id: 'p2', version: 2, status: 'failed', finished_at: null, created_at: '2026-11-18T09:00:00Z' });
+
+	it('places every failed production publish when it ended, and only the newest stands on its own', () => {
+		expect(publishMoments(overview([second, first, row({ id: 'd1', status: 'failed', environment: 'dev' })]), null)).toEqual([
+			{ id: 'p2', at: '2026-11-18T09:00:00Z', outcome: 'failed', alone: true },
+			{ id: 'p1', at: '2026-11-18T08:18:41Z', outcome: 'failed', alone: false },
+		]);
+		expect(publishMoments(null, null)).toEqual([]);
+	});
+
+	it('keeps a failure in its place once a newer publish runs, and adds the one that just went live', () => {
+		const live = row({ id: 'p3', version: 3, is_live: true, finished_at: '2026-11-18T10:00:00Z' });
+		expect(publishMoments(overview([row({ id: 'p4', version: 4, status: 'running' }), first]), null)).toEqual([{ id: 'p1', at: '2026-11-18T08:18:41Z', outcome: 'failed', alone: false }]);
+		expect(publishMoments(overview([live, first]), 'p3')[0]).toEqual({ id: 'p3', at: '2026-11-18T10:00:00Z', outcome: 'live', alone: true });
+		expect(publishMoments(overview([live, first]), null)).toHaveLength(1);
+	});
+
+	it('says which failure it is, and whether it is still the last word', () => {
+		const all = overview([second, first]);
+		expect(failureOfPublish(all, 'p1')).toMatchObject({ number: 1, current: false });
+		expect(failureOfPublish(all, 'p2')).toMatchObject({ number: 2, current: true });
+		expect(failureOfPublish(all, 'gone')).toBeNull();
 	});
 });
 

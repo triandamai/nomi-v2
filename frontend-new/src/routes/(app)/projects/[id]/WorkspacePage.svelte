@@ -119,16 +119,20 @@
 	} from './components/TurnQueueTray.svelte';
 	import type FilesMediaPanel from './panels/FilesMediaPanel.svelte';
 	import type SkillsPanel from './panels/SkillsPanel.svelte';
-	import { failedStep, type PublishData } from '$lib/projects/publishSteps';
+	import { type PublishData } from '$lib/projects/publishSteps';
 	import LazyPanel from './panels/LazyPanel.svelte';
 	import { loadPanelAhead } from './panels/load';
 	import PublishShareExportDialogs from './panels/PublishShareExportDialogs.svelte';
 	import ShareDialog from './components/ShareDialog.svelte';
 	import PublishDialog from './components/PublishDialog.svelte';
+	import PublishFailure from './components/PublishFailure.svelte';
+	import type { Moment } from '$lib/chat/thread';
 	import VersionHistory from './components/VersionHistory.svelte';
 	import { sanitizeUiError } from './panels/plainError';
 	import {
 		failedPublish,
+		failureOfPublish,
+		publishMoments,
 		runningPublish as publishGoingOn,
 		phoneTree,
 		publishPill,
@@ -670,6 +674,7 @@
 		ws.deploy?.publishes.find((one) => one.id === wentLive && one.is_live) ?? null,
 	);
 	const failure = $derived(ws.deploy ? failedPublish(ws.deploy, ws.time.timeZone) : null);
+	const moments = $derived(publishMoments(ws.deploy, ws.liveUrl ? wentLive : null));
 	const runningPublish = $derived(
 		publishGoingOn(ws.deploy, ws.nextNumber, ws.button.state === 'publishing' ? ws.button.elapsed : ''),
 	);
@@ -1335,6 +1340,35 @@
 	{#if hasPeek}<AppPeek note={peekNote} place={followPeek} onopen={() => (ws.workspaceView = 'pane')} />{/if}
 {/snippet}
 
+{#snippet publishMoment(moment: Moment)}
+	{@const failed = moment.outcome === 'failed' ? failureOfPublish(ws.deploy, moment.id) : null}
+	{#if failed}
+		<PublishFailure
+			failure={failed}
+			onlog={() => {
+				if (phone.current) mobileScreen = 'log';
+				else ws.sheet = 'deployments';
+			}}
+			onfix={() => fixPublishFailure(failed)}
+		/>
+	{:else if liveCard && ws.liveUrl}
+		<MilestoneCard
+			version={`#${liveCard.version}`}
+			title={m.pb_live_summary()}
+			time={new Intl.DateTimeFormat('en-GB', {
+				timeZone: ws.time.timeZone,
+				hour: '2-digit',
+				minute: '2-digit',
+				hour12: false,
+			}).format(new Date(liveCard.finished_at ?? liveCard.created_at))}
+			duration={m.deploy_state_live()}
+			status="live"
+			historyLabel={m.workspace_share()}
+			onHistory={() => (ws.sharing = true)}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet together()}
 	{#if whileAway}
 		<div class="ws-away"><LineNote text={whileAway} /></div>
@@ -1344,74 +1378,8 @@
 			<AboutYou known={aboutYou} save={saveAbout} onclose={() => (aboutYou = null)} />
 		</div>
 	{/if}
-	{#if liveCard || failure || trayRequests.length > 0 || trayAsks.length > (ws.build ? 0 : 1)}
+	{#if trayRequests.length > 0 || trayAsks.length > (ws.build ? 0 : 1)}
 		<div class="ws-together">
-			{#if liveCard && ws.liveUrl}
-				<MilestoneCard
-					version={`#${liveCard.version}`}
-					title={m.pb_live_summary()}
-					time={new Intl.DateTimeFormat('en-GB', {
-						timeZone: ws.time.timeZone,
-						hour: '2-digit',
-						minute: '2-digit',
-						hour12: false,
-					}).format(new Date(liveCard.finished_at ?? liveCard.created_at))}
-					duration={m.deploy_state_live()}
-					status="live"
-					historyLabel={m.workspace_share()}
-					onHistory={() => (ws.sharing = true)}
-				/>
-			{/if}
-
-			{#if failure}
-				{@const failMeta = [
-					failure.number > 0 ? m.projects_deploy({ number: failure.number }) : null,
-					m.pb_failed_step({ step: failedStep(failure.step) }),
-					failure.elapsed,
-				]
-					.filter(Boolean)
-					.join(' · ')}
-				<div class="ws-fail-wrap">
-					<p class="ws-fail-lead">
-						{failure.live
-							? m.pb_failed_said_live({ step: failedStep(failure.step), number: failure.live })
-							: m.pb_failed_first({ step: failedStep(failure.step) })}
-					</p>
-					<div class="ws-fail-card" role="alert">
-						<div class="ws-fail-body">
-							<div class="ws-fail-head">
-								<span class="ws-fail-ic" aria-hidden="true">
-									<Icon icon={AlertTriangle} size={15} />
-								</span>
-								<strong class="ws-fail-title">{m.pb_build_failed()}</strong>
-								<Badge tone="danger">{failedStep(failure.step)}</Badge>
-							</div>
-							{#if failure.message}
-								<p class="ws-fail-reason">{sanitizeUiError(failure.message, m.deploy_failed_body())}</p>
-							{/if}
-							{#if failMeta}
-								<span class="ws-fail-meta">{failMeta}</span>
-							{/if}
-						</div>
-						<div class="ws-fail-foot">
-							<Button
-								variant="secondary"
-								size="sm"
-								onclick={() => {
-									if (phone.current) mobileScreen = 'log';
-									else ws.sheet = 'deployments';
-								}}
-							>
-								<span>{m.pb_view_log()}</span>
-							</Button>
-							<Button variant="primary" size="sm" onclick={() => fixPublishFailure(failure)}>
-								<span>{m.pb_fix_it()}</span>
-							</Button>
-						</div>
-					</div>
-				</div>
-			{/if}
-
 			<TurnQueueTray
 				asks={trayAsks}
 				movableIndex={ws.movable}
@@ -1731,7 +1699,7 @@
 						<div class="ws-m-id">
 							<h1 class="ws-m-title">{ws.project.name}</h1>
 							{#if ws.liveUrl && ws.liveNumber}
-								<p class="ws-m-status">{mobileStatusLine}</p>
+								<p class="ws-m-status"><span>{mobileStatusLine}</span></p>
 							{/if}
 						</div>
 					</div>
@@ -1910,6 +1878,8 @@
 					onevent={ws.handleChatEvent}
 					above={peek}
 					after={together}
+					{moments}
+					moment={publishMoment}
 					buildable={ws.project.status === 'planning' && !ws.viewer && !ws.build}
 					build={ws.build}
 				/>
@@ -3920,6 +3890,8 @@
 								onresumed={ws.handleChatResumed}
 								onevent={ws.handleChatEvent}
 								after={together}
+								{moments}
+								moment={publishMoment}
 								buildable={ws.project.status === 'planning' && !ws.viewer && !ws.build}
 								build={ws.build}
 							/>
@@ -5551,107 +5523,6 @@
 		flex-direction: column;
 		gap: 12px;
 		padding-top: 8px;
-	}
-
-	.ws-fail-wrap {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.ws-fail-lead {
-		margin: 0;
-		font-size: var(--nv-text-body);
-		line-height: 1.5;
-		color: var(--nv-text);
-	}
-
-	.ws-fail-card {
-		container-type: inline-size;
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid color-mix(in oklab, var(--nv-danger) 35%, var(--nv-border));
-		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
-	}
-
-	.ws-fail-body {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 12px 16px;
-	}
-
-	.ws-fail-head {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-	}
-
-	.ws-fail-ic {
-		display: inline-flex;
-		color: var(--nv-danger);
-	}
-
-	.ws-fail-title {
-		font-size: var(--nv-text-title);
-		font-weight: var(--nv-weight-medium, 500);
-		color: var(--nv-text);
-	}
-
-	.ws-fail-reason {
-		margin: 0;
-		font-size: var(--nv-text-body);
-		line-height: 1.45;
-		color: var(--nv-text-2);
-		overflow-wrap: anywhere;
-	}
-
-	.ws-fail-meta {
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
-		font-variant-numeric: tabular-nums;
-		color: var(--nv-text-3);
-	}
-
-	.ws-fail-foot {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 8px;
-		padding: 12px 16px;
-		border-top: 1px solid var(--nv-border);
-		background: var(--nv-rail);
-	}
-
-	@container (max-width: 300px) {
-		.ws-fail-foot {
-			display: grid;
-			grid-auto-flow: column;
-			grid-auto-columns: minmax(0, 1fr);
-		}
-
-		.ws-fail-foot :global(.nv-btn) {
-			width: 100%;
-		}
-	}
-
-	@media (max-width: 640px), (pointer: coarse) {
-		.ws-fail-foot {
-			display: grid;
-			grid-auto-flow: column;
-			grid-auto-columns: minmax(0, 1fr);
-		}
-
-		.ws-fail-foot :global(.nv-btn) {
-			width: 100%;
-			min-height: 44px;
-			border-radius: var(--nv-r-md);
-			font-size: var(--nv-text-control);
-		}
 	}
 
 	.ws-mine-meta {

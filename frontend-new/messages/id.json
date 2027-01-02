@@ -3363,6 +3363,7 @@
 	"pb_restore": "Pulihkan #{number}",
 	"pb_failed_said_live": "Penerbitan berhenti di tahap {step}. Situs live kamu masih deploy #{number}; tidak ada yang berubah bagi pelanggan.",
 	"pb_failed_first": "Penerbitan berhenti di tahap {step}. Belum ada yang live.",
+	"pb_failed_past": "Penerbitan berhenti di tahap {step}.",
 	"pb_build_failed": "Build gagal",
 	"pb_failed_meta": "deploy #{number} · tahap {step} · {elapsed}",
 	"pb_fix_it": "Perbaiki",

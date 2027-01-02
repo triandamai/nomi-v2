@@ -13,12 +13,17 @@ import { workingFor } from './thinking';
 // to it, whether it failed, and the follow-ups the crew offered after it. The latest turn (no
 // message of the person's after it) is the one that can be edited or asked for again.
 
+/** A publish that ended, drawn where it happened. `alone`: also when the chat has no message about it. */
+export type Moment = { id: string; at: string; outcome: 'failed' | 'live'; alone: boolean };
+
 export type ThreadEntry =
 	| { type: 'day'; key: string; label: string }
 	| { type: 'new'; count: number }
 	| { type: 'user'; message: RenderedMessage; latest: boolean }
 	| { type: 'edit'; message: RenderedMessage; edit: HandEdit }
 	| { type: 'went_back'; message: RenderedMessage; went: WentBack }
+	/** `message`: what the chat itself said about it, when it did. */
+	| { type: 'moment'; moment: Moment; message: RenderedMessage | null }
 	| {
 			type: 'reply';
 			key: string;
@@ -40,7 +45,7 @@ export type ThreadEntry =
 			quiet: boolean;
 	  };
 
-type Options = { locale: string; now: Date; timeZone?: string; newFromId: string | null; build?: boolean };
+type Options = { locale: string; now: Date; timeZone?: string; newFromId: string | null; build?: boolean; moments?: Moment[] };
 
 const suggestionsOf = (message: RenderedMessage): string[] | null => {
 	const blocks = message.content_blocks ?? [];
@@ -145,7 +150,29 @@ function foldCards(entries: ThreadEntry[]): ThreadEntry[] {
 	return out;
 }
 
-export function threadEntries(messages: RenderedMessage[], { locale, now, timeZone, newFromId, build = false }: Options): ThreadEntry[] {
+// The server says a publish ended right after it ended, so its message is the closest one in time.
+const SAID_WITHIN_MS = 5 * 60_000;
+
+function saidAbout(messages: RenderedMessage[], moments: Moment[]): Map<string, Moment> {
+	const pairs = messages.flatMap((message) => {
+		const event = blocksOf(message).find((block) => block.kind === 'project_event' && block.event === 'deploy' && block.environment === 'production');
+		if (!event) return [];
+		return moments
+			.filter((moment) => (moment.outcome === 'live') === (event.ok === true))
+			.map((moment) => ({ message, moment, apart: Math.abs(Date.parse(message.created_at) - Date.parse(moment.at)) }))
+			.filter((pair) => pair.apart <= SAID_WITHIN_MS);
+	});
+	const said = new Map<string, Moment>();
+	const placed = new Set<string>();
+	for (const { message, moment } of pairs.sort((a, b) => a.apart - b.apart)) {
+		if (said.has(message.id) || placed.has(moment.id)) continue;
+		said.set(message.id, moment);
+		placed.add(moment.id);
+	}
+	return said;
+}
+
+export function threadEntries(messages: RenderedMessage[], { locale, now, timeZone, newFromId, build = false, moments = [] }: Options): ThreadEntry[] {
 	const items = groupReasoning(messages);
 	const lastUser = items.findLastIndex((item) => item.message.sender === 'user');
 	const newAt = newFromId === null ? -1 : items.findIndex((item) => item.message.id === newFromId);
@@ -153,13 +180,26 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 	let day = '';
 	let turnStart: string | null = null;
 
+	const said = saidAbout(messages, moments);
+	const unsaid = moments.filter((moment) => moment.alone && ![...said.values()].includes(moment)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+	const startDay = (at: string) => {
+		const key = dayKey(at, timeZone);
+		if (key === day) return;
+		day = key;
+		entries.push({ type: 'day', key, label: dayLabel(at, locale, now, timeZone) });
+	};
+	const placeUnsaid = (before: number) => {
+		while (unsaid.length && Date.parse(unsaid[0].at) < before) {
+			const moment = unsaid.shift()!;
+			startDay(moment.at);
+			entries.push({ type: 'moment', moment, message: null });
+		}
+	};
+
 	items.forEach((item, index) => {
 		const { message } = item;
-		const key = dayKey(message.created_at, timeZone);
-		if (key !== day) {
-			day = key;
-			entries.push({ type: 'day', key, label: dayLabel(message.created_at, locale, now, timeZone) });
-		}
+		placeUnsaid(Date.parse(message.created_at));
+		startDay(message.created_at);
 		if (index === newAt) entries.push({ type: 'new', count: items.length - newAt });
 		const latest = index >= lastUser;
 		if (message.sender === 'user') {
@@ -171,14 +211,18 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 		if (edit) return void entries.push({ type: 'edit', message, edit });
 		const went = wentBackOf(message);
 		if (went) return void entries.push({ type: 'went_back', message, went });
+		const moment = said.get(message.id);
+		if (moment?.outcome === 'failed') return void entries.push({ type: 'moment', moment, message });
 		const offered = suggestionsOf(message);
 		if (offered) {
-			const before = entries.findLast((entry) => entry.type === 'reply');
+			const before = entries.findLast((entry) => entry.type === 'reply' || (entry.type === 'moment' && entry.moment.outcome === 'failed'));
 			if (before?.type === 'reply') before.followUps = latest ? offered : [];
 			return;
 		}
 		entries.push({ type: 'reply', key: message.id, message, lead: [], bare: false, reasoning: item.reasoning, activities: item.activities, thinkingOnly: item.thinkingOnly, latest, turnStart, failure: failureOf(message), followUps: [], cards: [], quiet: false });
+		if (moment) entries.push({ type: 'moment', moment, message });
 	});
+	placeUnsaid(Infinity);
 	return foldCards(build ? foldBuild(entries) : entries);
 }
 
