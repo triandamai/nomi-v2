@@ -15,12 +15,20 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 
+mod setup;
+
+pub use setup::{SqlServer, SqlSpec};
+
 const RUN_API: &str = "https://run.googleapis.com";
 const SECRETS_API: &str = "https://secretmanager.googleapis.com";
 const IAM_API: &str = "https://iam.googleapis.com";
 const LOGGING_API: &str = "https://logging.googleapis.com";
 const BUILD_API: &str = "https://cloudbuild.googleapis.com";
 const STORAGE_API: &str = "https://storage.googleapis.com";
+const ARTIFACTS_API: &str = "https://artifactregistry.googleapis.com";
+const COMPUTE_API: &str = "https://compute.googleapis.com/compute/v1";
+const NETWORKING_API: &str = "https://servicenetworking.googleapis.com";
+const SQL_API: &str = "https://sqladmin.googleapis.com";
 /// How long a build may wait for a machine.
 const BUILD_QUEUE: Duration = Duration::from_secs(5 * 60);
 /// Between the end of a build's own time and Google saying so.
@@ -123,6 +131,10 @@ pub struct CloudRunConfig {
     logging_api: String,
     build_api: String,
     storage_api: String,
+    artifacts_api: String,
+    compute_api: String,
+    networking_api: String,
+    sql_api: String,
     poll_every: Duration,
     give_up_after: Duration,
 }
@@ -145,6 +157,10 @@ impl CloudRunConfig {
             logging_api: LOGGING_API.into(),
             build_api: BUILD_API.into(),
             storage_api: STORAGE_API.into(),
+            artifacts_api: ARTIFACTS_API.into(),
+            compute_api: COMPUTE_API.into(),
+            networking_api: NETWORKING_API.into(),
+            sql_api: SQL_API.into(),
             poll_every: POLL_EVERY,
             give_up_after: GIVE_UP_AFTER,
         }
@@ -157,7 +173,11 @@ impl CloudRunConfig {
         self.iam_api = base.clone();
         self.logging_api = base.clone();
         self.build_api = base.clone();
-        self.storage_api = base;
+        self.storage_api = base.clone();
+        self.artifacts_api = base.clone();
+        self.compute_api = base.clone();
+        self.networking_api = base.clone();
+        self.sql_api = base;
         self
     }
 
@@ -165,6 +185,11 @@ impl CloudRunConfig {
         self.poll_every = every;
         self.give_up_after = give_up_after;
         self
+    }
+
+    /// The email of the service account Nomi works as.
+    pub fn account(&self) -> &str {
+        &self.key.client_email
     }
 
     /// The email an app's identity has.
