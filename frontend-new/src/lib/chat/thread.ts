@@ -219,7 +219,12 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 			if (before?.type === 'reply') before.followUps = latest ? offered : [];
 			return;
 		}
-		entries.push({ type: 'reply', key: message.id, message, lead: [], bare: false, reasoning: item.reasoning, activities: item.activities, thinkingOnly: item.thinkingOnly, latest, turnStart, failure: failureOf(message), followUps: [], cards: [], quiet: false });
+		const failure = failureOf(message);
+		if (failure) {
+			const prev = entries.at(-1);
+			if (prev?.type === 'reply' && prev.failure) entries.pop();
+		}
+		entries.push({ type: 'reply', key: message.id, message, lead: [], bare: false, reasoning: item.reasoning, activities: item.activities, thinkingOnly: item.thinkingOnly, latest, turnStart, failure, followUps: [], cards: [], quiet: false });
 		if (moment) entries.push({ type: 'moment', moment, message });
 	});
 	placeUnsaid(Infinity);

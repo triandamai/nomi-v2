@@ -915,9 +915,16 @@
 		}
 	}
 
-	function continueReply() {
-		if (turn.end?.status === 'interrupted') continued = { after: new Date().toISOString(), elapsed: `${Math.round(turn.end.elapsedMs / 1000)}s` };
-		void send(m.reply_continue_message());
+	let continuing = $state(false);
+	async function continueReply() {
+		if (continuing) return;
+		continuing = true;
+		try {
+			if (turn.end?.status === 'interrupted') continued = { after: new Date().toISOString(), elapsed: `${Math.round(turn.end.elapsedMs / 1000)}s` };
+			await send(m.reply_continue_message());
+		} finally {
+			continuing = false;
+		}
 	}
 
 	// The latest turn running again: the person's message edited, or the reply asked for again.
@@ -971,12 +978,21 @@
 		return result.ok;
 	}
 
+	let retryingId = $state<string | null>(null);
+	const hasOtherModel = $derived(data.models.groups.some((group) => group.models.some((option) => option.enabled && option.key !== modelKey)));
+
 	async function retryRun(message: RenderedMessage, reason: string, credits = false) {
-		const result = await callJson(`${api}/messages/${message.id}/retry`, { method: 'POST' });
-		if (!result.ok) return void toasts.show({ kind: 'error', title: m.retry_failed(), detail: result.message || undefined });
-		messages = messages.filter((one) => one.id !== message.id);
-		recovered = { after: new Date().toISOString(), reason, credits };
-		turn = turnSent(turn, Date.now());
+		if (retryingId !== null) return;
+		retryingId = message.id;
+		try {
+			const result = await callJson(`${api}/messages/${message.id}/retry`, { method: 'POST' });
+			if (!result.ok) return void toasts.show({ kind: 'error', title: m.retry_failed(), detail: result.message || undefined });
+			messages = messages.filter((one) => one.id !== message.id);
+			recovered = { after: new Date().toISOString(), reason, credits };
+			turn = turnSent(turn, Date.now());
+		} finally {
+			if (retryingId === message.id) retryingId = null;
+		}
 	}
 
 	async function useModel(key: string): Promise<boolean> {
@@ -2577,6 +2593,7 @@
 							<RunStateCard
 								kind="pending"
 								title={m.phone_net_cut({ seconds: String(Math.round(turn.end.elapsedMs / 1000)) })}
+								busy={continuing || retryingId === message.id}
 								primaryLabel={m.reply_continue()}
 								onPrimary={continueReply}
 								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
@@ -2587,6 +2604,7 @@
 							<RunStateCard
 								kind="pending"
 								title={turn.end.reason || m.meta_stopped()}
+								busy={continuing || retryingId === message.id}
 								primaryLabel={m.reply_continue()}
 								onPrimary={continueReply}
 								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
@@ -2596,31 +2614,35 @@
 							<ReplyText text={writtenText} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
 						{:else if entry.failure && phone}
 							{@const view = phoneFailure(message, entry.failure)}
-							{@const second = (entry.latest && peopleHelp) || view.secondary}
+							{@const switchModel = entry.latest && entry.failure.kind === 'other' && hasOtherModel ? { label: m.action_choose_model(), onclick: chooseModel } : null}
+							{@const second = (entry.latest && peopleHelp) || view.secondary || switchModel}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
-								primaryLabel={view.primary?.label}
-								primaryHref={view.primary?.href}
-								secondaryLabel={second?.label}
-								secondaryHref={second?.href}
-								onPrimary={view.primary?.onclick}
-								onSecondary={second?.onclick}
+								busy={retryingId === message.id}
+								primaryLabel={entry.latest ? view.primary?.label : undefined}
+								primaryHref={entry.latest ? view.primary?.href : undefined}
+								secondaryLabel={entry.latest ? second?.label : undefined}
+								secondaryHref={entry.latest ? second?.href : undefined}
+								onPrimary={entry.latest ? view.primary?.onclick : undefined}
+								onSecondary={entry.latest ? second?.onclick : undefined}
 							/>
 						{:else if entry.failure}
 							{@const view = failureActions(message, entry.failure)}
-							{@const second = (entry.latest && peopleHelp) || view.actions[1]}
+							{@const switchModel = entry.latest && entry.failure.kind === 'other' && hasOtherModel ? { label: m.action_choose_model(), onclick: chooseModel } : null}
+							{@const second = (entry.latest && peopleHelp) || view.actions[1] || switchModel}
 							<RunStateCard
 								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
 								title={view.title}
 								body={failureBody(entry.failure)}
-								primaryLabel={view.actions[0]?.label}
-								primaryHref={view.actions[0]?.href}
-								secondaryLabel={second?.label}
-								secondaryHref={second?.href}
-								onPrimary={view.actions[0]?.onclick}
-								onSecondary={second?.onclick}
+								busy={retryingId === message.id}
+								primaryLabel={entry.latest ? view.actions[0]?.label : undefined}
+								primaryHref={entry.latest ? view.actions[0]?.href : undefined}
+								secondaryLabel={entry.latest ? second?.label : undefined}
+								secondaryHref={entry.latest ? second?.href : undefined}
+								onPrimary={entry.latest ? view.actions[0]?.onclick : undefined}
+								onSecondary={entry.latest ? second?.onclick : undefined}
 							/>
 						{:else}
 							{@const images = imagesOf([...entry.cards, message])}

@@ -152,3 +152,37 @@ async fn a_failed_turn_leaves_no_agent_looking_busy(pool: PgPool) {
         .unwrap();
     assert_eq!(notices, 1);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn consecutive_failed_turns_replace_the_trailing_error_card_instead_of_stacking(pool: PgPool) {
+    let ingested = ingest_inbound_message(&pool, "telegram", "dm", "chat-dedupe", "tg-1", "continue", None).await.unwrap();
+    let user_id: Uuid = sqlx::query_scalar("SELECT user_id FROM channel_identities WHERE id = $1")
+        .bind(ingested.sender_channel_identity_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    let mut tx = pool.begin().await.unwrap();
+    let second_job = nomi_turn::queue::enqueue(&mut tx, ingested.session_id, ingested.sender_channel_identity_id, "continue", None).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let provider = FakeLlmProvider::failure("provider returned 503 Service Unavailable: busy");
+    let embedder = FakeEmbeddingProvider::success(dummy_embedding());
+    let registry = AgentRegistry::new(vec![Box::new(MoneyAgent), Box::new(ChitchatAgent)]);
+    let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
+    let mqtt = MqttPublisher::connect("localhost", 1883, &format!("test-dedupe-{}", Uuid::new_v4()));
+
+    assert!(process_turn(&pool, &mqtt, None, &provider, &embedder, &registry, &catalog, ingested.turn_job_id, ingested.session_id, ingested.sender_channel_identity_id, user_id, "continue").await.is_err());
+    assert!(process_turn(&pool, &mqtt, None, &provider, &embedder, &registry, &catalog, second_job, ingested.session_id, ingested.sender_channel_identity_id, user_id, "continue").await.is_err());
+
+    let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+        "SELECT id, content_blocks FROM messages WHERE session_id = $1 AND sender_channel_identity_id IS NULL AND is_notice = true ORDER BY created_at",
+    )
+    .bind(ingested.session_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(rows.len(), 1, "consecutive failures must update the trailing error notice instead of stacking");
+    assert_eq!(rows[0].1[0]["retry"]["turn_job_id"], second_job.to_string());
+}
