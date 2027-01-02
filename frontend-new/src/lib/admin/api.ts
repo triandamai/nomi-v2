@@ -475,6 +475,24 @@ export type SharedProductionRelayStatus = {
 	projects: number;
 };
 
+export type GoogleSetupStep = 'address' | 'builds' | 'registry' | 'database' | 'relay';
+
+export type GoogleSetupStatus = {
+	google_configured: boolean;
+	cloudflare_configured: boolean;
+	relay_images_configured: boolean;
+	needs_registry_key: boolean;
+	needs_database: boolean;
+	project: string | null;
+	region: string | null;
+	allow_command: string | null;
+	revoke_command: string | null;
+	state: 'not_started' | 'running' | 'ready' | 'failed';
+	step: GoogleSetupStep | null;
+	error: string | null;
+	updated_at: string | null;
+};
+
 export type ShipyardBuilderStatus = {
 	configured: boolean;
 	shipyard_available: boolean;

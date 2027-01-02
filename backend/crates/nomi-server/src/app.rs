@@ -879,6 +879,14 @@ pub fn build_router(state: AppState) -> Router {
             post(crate::routes::admin_configuration::test_storage),
         )
         .route(
+            "/api/admin/configuration/hosting/google",
+            get(crate::routes::admin_configuration::get_google_setup),
+        )
+        .route(
+            "/api/admin/configuration/hosting/google/setup",
+            post(crate::routes::admin_configuration::start_google_setup),
+        )
+        .route(
             "/api/admin/configuration/hosting/test",
             post(crate::routes::admin_configuration::test_hosting),
         )

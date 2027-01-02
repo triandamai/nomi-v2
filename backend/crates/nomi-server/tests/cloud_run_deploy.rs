@@ -48,6 +48,48 @@ struct Cloud {
     log_filters: Vec<String>,
     /// What the Relay at Google was asked: method, path after `/control`, body.
     relay: Vec<(String, String, Value)>,
+    /// What setting Google up made: where it was asked, and the body.
+    made: Vec<(String, Value)>,
+    sql: Option<Value>,
+}
+
+/// The parts of Google that only setting it up talks to.
+fn setup_answer(cloud: &mut Cloud, verb: &str, path: &str, body: &Value) -> Option<ResponseTemplate> {
+    let ok = |body: Value| Some(ResponseTemplate::new(200).set_body_json(body));
+    let missing = || Some(ResponseTemplate::new(404).set_body_json(json!({ "error": { "message": "not found" } })));
+    let made = |cloud: &Cloud, at: &str| cloud.made.iter().any(|(path, _)| path == at);
+    if path.contains("/operations/") {
+        return ok(json!({ "name": "done", "done": true, "status": "DONE", "response": {} }));
+    }
+    if path == "/cdn-cgi/trace" {
+        return Some(ResponseTemplate::new(200).set_body_string("fl=1\nip=203.0.113.9\nts=1\n"));
+    }
+    let known = ["/storage/v1/b", "/repositories", "/global/", "/connections", "/instances"];
+    if !known.iter().any(|part| path.contains(part)) {
+        return None;
+    }
+    if verb != "GET" {
+        cloud.made.push((path.to_string(), body.clone()));
+    }
+    if path.contains("/instances") {
+        if verb == "POST" {
+            cloud.sql = Some(json!({ "state": "RUNNABLE", "settings": body["settings"], "ipAddresses": [{ "type": "PRIMARY", "ipAddress": "127.0.0.1" }, { "type": "PRIVATE", "ipAddress": "10.20.0.3" }] }));
+        }
+        return match (verb, cloud.sql.clone()) {
+            ("GET", Some(instance)) => ok(instance),
+            ("GET", None) => missing(),
+            _ => ok(json!({ "name": "sql-1", "status": "PENDING" })),
+        };
+    }
+    match (verb, path) {
+        ("GET", path) if path.ends_with("/iam") => ok(json!({ "etag": "e1", "bindings": [{ "role": "roles/storage.legacyBucketOwner", "members": ["projectOwner:nomi-prod"] }] })),
+        ("GET", path) if path.starts_with("/storage/v1/b/") => if made(cloud, "/storage/v1/b") { ok(json!({ "projectNumber": "4242" })) } else { missing() },
+        ("POST", "/storage/v1/b") => ok(json!({ "projectNumber": "4242" })),
+        ("GET", path) if path.contains("/global/networks/") => ok(json!({})),
+        ("GET", path) if path.ends_with("/connections") => ok(json!({})),
+        ("GET", _) => missing(),
+        _ => ok(json!({ "name": "projects/nomi-prod/locations/l/operations/1" })),
+    }
 }
 
 #[derive(Clone)]
@@ -66,6 +108,9 @@ impl Respond for Google {
         }
         if cloud.down {
             return ResponseTemplate::new(503).set_body_json(json!({ "error": { "message": "unavailable" } }));
+        }
+        if let Some(answer) = setup_answer(&mut cloud, &verb, &path, &body) {
+            return answer;
         }
         if path == "/v2/entries:list" {
             cloud.log_filters.push(body["filter"].as_str().unwrap().to_string());
@@ -695,6 +740,112 @@ async fn an_app_for_google_never_gets_its_backend_at_shipyard(pool: PgPool) {
     assert!(said.to_string().contains("Admin → Configuration → Relay"), "{said}");
     assert!(nomi_server::project_relays::stack(&pool, project, "production").await.unwrap().is_none());
     assert!(shipyard.received_requests().await.unwrap().is_empty());
+}
+
+const GOOGLE_SETUP: &str = "/api/admin/configuration/hosting/google";
+
+impl World {
+    async fn saved(&self, section: &str, field: &str) -> Option<String> {
+        let def = nomi_settings::config::section_named(section).unwrap();
+        nomi_settings::config::load(&self.pool, Some(&nomi_test_support::TEST_SETTINGS_KEY), def).await.unwrap().with_env(|_| None).get(field)
+    }
+
+    /// Takes away what the setup is there to find out, and says where Relay's images are.
+    async fn before_setup(&self) {
+        sqlx::query("DELETE FROM app_config WHERE field IN ('cf_kv_namespace_id', 'gcp_image_repository', 'shipyard_registry_url', 'shipyard_registry_repository', 'shipyard_registry_key')")
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        let images = json!({ "values": { "relay_image": "registry.test/nomi/relay", "functions_image": "registry.test/nomi/relay-functions" } });
+        assert_eq!(self.call("PUT", "/api/admin/configuration/relay", Some(images)).await.0, StatusCode::OK);
+        let bindings = json!({ "success": true, "result": { "bindings": [{ "type": "kv_namespace", "name": "APP_ROUTES", "namespace_id": "kv-of-the-router" }] } });
+        Mock::given(path_regex("/workers/scripts/nomi-app-router/settings$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(bindings))
+            .with_priority(1)
+            .mount(&self.cloudflare)
+            .await;
+    }
+
+    async fn set_up(&self, body: Value) -> Value {
+        let (status, view) = self.call("POST", &format!("{GOOGLE_SETUP}/setup"), Some(body)).await;
+        assert_eq!((status, &view["state"]), (StatusCode::ACCEPTED, &json!("running")), "{view}");
+        for _ in 0..1600 {
+            let view = self.call("GET", GOOGLE_SETUP, None).await.1;
+            if view["state"] != "running" {
+                return view;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the setup never ended");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn one_press_sets_google_up_and_a_second_changes_nothing(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    world.with_sql_server().await;
+    world.before_setup().await;
+    let (status, view) = world.call("GET", GOOGLE_SETUP, None).await;
+    assert_eq!((status, &view["state"], &view["needs_registry_key"]), (StatusCode::OK, &json!("not_started"), &json!(true)), "{view}");
+    assert!(view["allow_command"].as_str().unwrap().contains("deployer@nomi-prod.iam.gserviceaccount.com"), "{view}");
+    assert!(!view.to_string().contains("projectIamAdmin") && !view.to_string().contains("roles/owner"), "Nomi never gets to hand out rights");
+    let (status, why) = world.call("POST", &format!("{GOOGLE_SETUP}/setup"), Some(json!({ "database": "small" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+
+    let view = world.set_up(json!({ "database": "small", "registry_key": "registry-key-value" })).await;
+    assert_eq!(view["state"], "ready", "{view}");
+    assert!(!view.to_string().contains("registry-key-value"));
+    for (section, field, value) in [
+        ("hosting", "cf_kv_namespace_id", "kv-of-the-router"),
+        ("hosting", "gcp_image_repository", "asia-southeast2-docker.pkg.dev/nomi-prod/nomi-images"),
+        ("build_runner", "shipyard_registry_url", "registry.test"),
+        ("build_runner", "shipyard_registry_repository", "nomi/nomi-apps"),
+        ("build_runner", "shipyard_registry_key", "registry-key-value"),
+        ("build_runner", "cloud_build_bucket", "nomi-prod-nomi-builds"),
+        ("build_runner", "primary", "cloud_build"),
+    ] {
+        assert_eq!(world.saved(section, field).await.as_deref(), Some(value), "{field}");
+    }
+    assert_eq!(world.call("GET", PRODUCTION_RELAY, None).await.1["state"], "ready");
+    {
+        let cloud = world.cloud.lock().unwrap();
+        let made = |part: &str| cloud.made.iter().find(|(path, _)| path.ends_with(part)).map(|(_, body)| body.clone()).unwrap_or_else(|| panic!("{part}"));
+        let bucket = made("/storage/v1/b");
+        assert_eq!(bucket["iamConfiguration"]["publicAccessPrevention"], "enforced");
+        assert_eq!(bucket["lifecycle"]["rule"][0]["condition"]["age"], 1);
+        assert_eq!(made("/iam")["bindings"].as_array().unwrap().len(), 2, "what was allowed before stays");
+        let mirror = made("/repositories");
+        assert_eq!(mirror["mode"], "REMOTE_REPOSITORY");
+        assert_eq!(mirror["remoteRepositoryConfig"]["dockerRepository"]["customRepository"]["uri"], "https://registry.test");
+        assert!(!mirror.to_string().contains("registry-key-value"), "the key is in Secret Manager");
+        assert!(cloud.readers["nomi-registry-key"].to_string().contains("service-4242@gcp-sa-artifactregistry.iam.gserviceaccount.com"));
+        assert!(cloud.sql.is_none(), "the database server that's set already is used");
+    }
+    let before = world.cloud.lock().unwrap().patches.len();
+    assert_eq!(world.set_up(json!({ "database": "small" })).await["state"], "ready");
+    assert_eq!(world.cloud.lock().unwrap().patches.len(), before, "a Relay that's ready isn't interrupted");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn setting_google_up_makes_the_database_server_and_says_where_it_stopped(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    world.before_setup().await;
+    let view = world.set_up(json!({ "database": "small", "registry_key": "registry-key-value" })).await;
+    assert_eq!((&view["state"], &view["step"]), (&json!("failed"), &json!("database")), "nothing at that address takes the new password: {view}");
+    let admin = world.saved("hosting", "gcp_sql_admin_url").await.unwrap();
+    assert!(admin.starts_with("postgres://postgres:") && admin.ends_with("@127.0.0.1:5432/postgres?sslmode=require"));
+    assert_eq!(world.saved("hosting", "gcp_sql_private_host").await.as_deref(), Some("10.20.0.3"));
+    assert!(!view.to_string().contains(reqwest::Url::parse(&admin).unwrap().password().unwrap()));
+    let cloud = world.cloud.lock().unwrap();
+    let (_, server) = cloud.made.iter().find(|(path, _)| path.ends_with("/instances")).unwrap();
+    assert_eq!((&server["settings"]["tier"], &server["settings"]["edition"]), (&json!("db-g1-small"), &json!("ENTERPRISE")));
+    let network = &server["settings"]["ipConfiguration"];
+    assert_eq!(network["authorizedNetworks"][0]["value"], "203.0.113.9/32");
+    assert_eq!(network["privateNetwork"], "projects/nomi-prod/global/networks/default");
+    assert_eq!(server["settings"]["backupConfiguration"]["pointInTimeRecoveryEnabled"], true);
+    assert_eq!(server["settings"]["deletionProtectionEnabled"], true);
+    let order: Vec<_> = cloud.made.iter().filter_map(|(path, _)| ["/addresses", "/connections", "/instances"].into_iter().find(|end| path.ends_with(end))).collect();
+    assert_eq!(order, ["/addresses", "/connections", "/instances"], "the server's private address needs the network first");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
