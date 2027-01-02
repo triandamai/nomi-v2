@@ -15,9 +15,9 @@ It looks edited, like a good magazine: someone chose the pictures, gave one of t
 - One story leads and takes the whole screen. 20-70 words including the menu.
 - One strong ink beside black, taken from the subject: red, cobalt, deep green or orange. It is used large, for the giant name or for a whole field.
 - Never a column of text on the left with a photo in a box on the right. Choose what this business can really show:
+  - with several stories or works of equal weight, the strongest choice: four or five columns over the full height, thin lines between them, name at the top and one true fact at the foot, 110-270 px in the ink (page, year, price). One is open from the start, two to three times as wide, filled by its photo with white letters. Tapping another opens that one
   - the name or the piece runs from edge to edge in the ink, 200-400 px high, and the real piece, cut out of its photo, stands in front of it. Two or three small facts sit on the grid in the corners
   - the screen is two full fields that meet without a gap: one in the ink with a large title at the top and a short text at its foot, the other one photo that touches every edge
-  - three or four works stand side by side as columns over the full height with thin lines between them: name at the top, one large fact in the ink at the foot, the photo filling the open one. Tapping a column opens it
   - one photo fills the screen and the title is set across it from edge to edge, where the photo is calm.
 
 ## Letters
@@ -31,13 +31,14 @@ It looks edited, like a good magazine: someone chose the pictures, gave one of t
 
 ## The whole page
 - It reads like turning pages. Every part is full width and about one screen high, tells one thing and has an arrangement of its own. Never the same arrangement twice in a row.
-- Change the rhythm: a giant piece, a narrow column of text with much open room, a full field of the ink, a dense list.
-- Each piece of work gets a spread of its own: one is the piece large on the left with its name huge beside it, the next has the name across the top and the piece at the foot, the next fills the ground with the ink. Name, price and size stand in one quiet row. Four pieces never stand in four equal boxes.
+- Change the rhythm: a title stepped over three lines, each further right, with a small photo under its start and the text under its end; a full field of the ink; a dense list.
+- Each piece of work gets a spread of its own: large on the left with its name huge beside it, then the name across the top and the piece at the foot, then the ground in the ink. Name, price and size stand in one quiet row. Four pieces never stand in four equal boxes.
+- Something printed is sold by its cover: the cover large on the ink with its price. Earlier issues are a list, and the chosen one shows its cover.
 - Lists are set like a programme: name large, facts in columns, thin line, next. The chosen row fills with the ink.
 - It ends on a full field of the ink with address, hours and what to do next, large.
 
 ## On a phone
-- The giant name still runs from edge to edge, in two rows if it is long. The piece stands whole under it and covers only the foot of the last row, so every letter can be read. Columns become rows that open.
+- The giant name still runs from edge to edge, in two rows if it is long. The piece stands whole under it and covers only the foot of the last row, so every letter can be read. Columns become rows, and the open one takes about half the screen.
 
 ## Shop, booking and other working screens
 - An agenda or list set like a programme: date large, name, place, thin line, next. The chosen entry opens beside it with its photo and text.
