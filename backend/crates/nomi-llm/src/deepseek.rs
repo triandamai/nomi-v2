@@ -201,6 +201,9 @@ impl LlmProvider for DeepSeekProvider {
 
                 let data: serde_json::Value = serde_json::from_str(&event.data)
                     .map_err(|e| LlmError::ParseError(format!("invalid stream chunk json: {e}")))?;
+                if let Some(error) = LlmError::inside_a_reply("deepseek", &data) {
+                    Err(error)?;
+                }
 
                 if let Some(usage) = data.get("usage") {
                     if !usage.is_null() {

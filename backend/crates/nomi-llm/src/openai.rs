@@ -274,6 +274,7 @@ impl LlmProvider for OpenAiProvider {
         };
 
         let mut events = response.bytes_stream().eventsource();
+        let error_name = self.error_name;
 
         let stream = try_stream! {
             let mut next_index: usize = 0;
@@ -309,6 +310,9 @@ impl LlmProvider for OpenAiProvider {
 
                 let data: serde_json::Value = serde_json::from_str(&event.data)
                     .map_err(|e| LlmError::ParseError(format!("invalid stream chunk json: {e}")))?;
+                if let Some(error) = LlmError::inside_a_reply(error_name, &data) {
+                    Err(error)?;
+                }
 
                 if let Some(usage) = data.get("usage") {
                     if !usage.is_null() {

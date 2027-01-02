@@ -1086,7 +1086,7 @@
 	"admin_models_picture_test": "Test a picture with {model}",
 	"admin_models_picture_reads": "It saw the test picture.",
 	"admin_models_picture_cannot_read": "It answered, but didn’t see the picture. It should have named green, black and yellow.",
-	"admin_models_picture_no_answer": "It didn’t say anything, so we can’t tell if it saw the picture. Try again, or pick another model.",
+	"admin_models_picture_no_answer": "It didn’t say anything, so we can’t tell if it saw the picture. Models that only make pictures or videos can’t do this. Try again, or pick another model.",
 	"admin_models_picture_connection": "This model’s connection can’t send pictures. Add the model through another provider.",
 	"admin_models_picture_failed": "The test didn’t finish",
 	"admin_model_role_design": "Sora designs",
