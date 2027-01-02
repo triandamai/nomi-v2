@@ -212,3 +212,15 @@ impl AppBuildRunner for CloudBuildRunner {
         Ok(artifact)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Debian and Alpine have different C libraries: a package with its own machine code that was
+    /// installed on one doesn't load on the other.
+    #[test]
+    fn apps_run_on_the_system_they_were_built_on() {
+        assert_eq!(nomi_cloudrun::DEFAULT_RUNTIME_IMAGE, format!("{IMAGE}-slim"));
+    }
+}

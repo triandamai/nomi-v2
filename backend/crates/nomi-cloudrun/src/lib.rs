@@ -49,7 +49,9 @@ const OPEN: &str = "INGRESS_TRAFFIC_ALL";
 const CLOSED: &str = "INGRESS_TRAFFIC_NONE";
 
 pub const DEFAULT_REGION: &str = "asia-southeast2";
-pub const DEFAULT_RUNTIME_IMAGE: &str = "node:22-alpine";
+/// The same system Cloud Build builds on: a package with its own machine code only runs on the one
+/// it was installed for.
+pub const DEFAULT_RUNTIME_IMAGE: &str = "node:22-bookworm-slim";
 pub const DEFAULT_CPU: u64 = 1;
 pub const DEFAULT_MEMORY_MB: u64 = 512;
 pub const DEFAULT_MAX_INSTANCES: u64 = 3;
@@ -658,13 +660,20 @@ impl<'a> CloudRunClient<'a> {
     /// The newest `tail` lines the service printed or answered, oldest first. `since` is an
     /// RFC 3339 time the caller has checked.
     pub async fn logs(&self, service: &str, tail: u32, since: Option<&str>) -> Result<Vec<String>, CloudRunError> {
-        let mut filter = format!(
-            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"{service}\" AND resource.labels.location=\"{}\"",
+        let since = since.map(|since| format!(" AND timestamp>=\"{since}\"")).unwrap_or_default();
+        self.log_lines(service, tail, &since).await
+    }
+
+    /// What one version printed, oldest first.
+    pub async fn revision_logs(&self, service: &str, revision: &str, tail: u32) -> Result<Vec<String>, CloudRunError> {
+        self.log_lines(service, tail, &format!(" AND resource.labels.revision_name=\"{revision}\"")).await
+    }
+
+    async fn log_lines(&self, service: &str, tail: u32, only: &str) -> Result<Vec<String>, CloudRunError> {
+        let filter = format!(
+            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"{service}\" AND resource.labels.location=\"{}\"{only}",
             self.config.region
         );
-        if let Some(since) = since {
-            filter.push_str(&format!(" AND timestamp>=\"{since}\""));
-        }
         let wanted = json!({
             "resourceNames": [format!("projects/{}", self.config.project)],
             "filter": filter,
