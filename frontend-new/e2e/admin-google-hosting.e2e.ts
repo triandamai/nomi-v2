@@ -51,3 +51,56 @@ test('testing the connection lists every part a publish needs, and what is missi
 	await expect(page.getByText('Everything a publish to Google needs is ready.')).toBeVisible();
 	await expect(parts.filter({ hasText: 'Not ready' })).toHaveCount(0);
 });
+
+test('one button sets Google Cloud up, after saying what it costs', async ({ page, context }) => {
+	await context.addCookies(as('empty'));
+	await page.goto('/admin/configuration/hosting', { waitUntil: 'networkidle' });
+	const setup = page.getByRole('region', { name: 'Set up Google Cloud' });
+	const start = setup.getByRole('button', { name: 'Set up Google Cloud' });
+	await expect(setup.locator('[data-command=allow]')).toContainText('deployer@nomi-prod');
+	await expect(start).toBeDisabled();
+	await setup.getByLabel('Registry key').fill('registry-key-value');
+	await start.click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('$77 a month');
+	await dialog.getByRole('button', { name: 'Set up Google Cloud' }).click();
+	const steps = setup.getByRole('list', { name: 'Setup steps' }).getByRole('listitem');
+	await expect(steps.filter({ hasText: 'Image registry' })).toContainText('Ready');
+	await expect(steps.filter({ hasText: 'Databases' })).toContainText('Working on it');
+	await expect(steps.filter({ hasText: 'App backend' })).toContainText('Waiting');
+	await expect(setup.getByText('registry-key-value')).toHaveCount(0);
+});
+
+test('a finished setup offers to take the extra rights back', async ({ page, context }) => {
+	await context.addCookies(as('token'));
+	await page.goto('/admin/configuration/hosting', { waitUntil: 'networkidle' });
+	const setup = page.getByRole('region', { name: 'Set up Google Cloud' });
+	await expect(setup.locator('[data-command=revoke]')).toContainText('remove-iam-policy-binding');
+	await expect(setup.locator('[data-command=allow]')).toHaveCount(0);
+});
+
+test('a setup that cannot be read can be tried again', async ({ page, context }) => {
+	await context.addCookies(as('token'));
+	await page.route('**/admin/configuration/google-setup', (route) => route.fulfill({ status: 500, json: { error: 'down' } }));
+	await page.goto('/admin/configuration/hosting', { waitUntil: 'networkidle' });
+	const setup = page.getByRole('region', { name: 'Set up Google Cloud' });
+	await expect(setup.getByText('Couldn’t check how setup is doing. Try again.')).toBeVisible();
+	await page.unroute('**/admin/configuration/google-setup');
+	await setup.getByRole('button', { name: 'Try again' }).click();
+	await expect(setup.locator('[data-command=revoke]')).toBeVisible();
+});
+
+test('the settings above follow what setup saved, so saving them keeps it', async ({ page, context }) => {
+	await context.addCookies(as('token'));
+	let state = 'running';
+	await page.route('**/admin/configuration/google-setup', async (route) => {
+		const answer = await route.fetch();
+		await route.fulfill({ response: answer, json: { ...(await answer.json()), state, step: state === 'running' ? 'relay' : null } });
+	});
+	await page.goto('/admin/configuration/hosting', { waitUntil: 'networkidle' });
+	const setup = page.getByRole('region', { name: 'Set up Google Cloud' });
+	await expect(setup.getByText('Setting up')).toBeVisible();
+	state = 'ready';
+	await page.waitForResponse((response) => response.url().includes('__data.json') && response.ok(), { timeout: 15_000 });
+	await expect(setup.locator('[data-command=revoke]')).toBeVisible();
+});

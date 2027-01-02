@@ -1390,6 +1390,19 @@ const server = createServer((req, res) => {
 			if (empty) return sendJson(res, 200, { ...set, state: 'not_provisioned', url: null, version: null, step: null, projects: 0 });
 			return sendJson(res, 200, { ...set, state: 'ready', url: 'https://nomi-relay-4f2kq7x9ya-et.a.run.app', version: '0.1.6', step: null, projects: 14 });
 		}
+		if (at.startsWith('/hosting/google')) {
+			if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'down' });
+			const set = {
+				google_configured: true, cloudflare_configured: true, relay_images_configured: true, needs_registry_key: empty, needs_database: empty,
+				project: 'nomi-prod', region: 'asia-southeast2',
+				allow_command: 'gcloud services enable run.googleapis.com sqladmin.googleapis.com --project=nomi-prod && for R in run.admin cloudsql.admin; do gcloud projects add-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
+				revoke_command: 'for R in cloudsql.admin; do gcloud projects remove-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
+				step: null, error: null, updated_at: null,
+			};
+			if (req.method === 'POST') return sendJson(res, 202, { ...set, needs_registry_key: false, state: 'running', step: 'database' });
+			if (authHeader === 'Bearer e2e-admin-stopped') return sendJson(res, 200, { ...set, needs_database: true, state: 'failed', step: 'database', error: 'The database server nomi-apps: Google Cloud refused Nomi\'s service account: cloudsql.instances.create is missing.' });
+			return sendJson(res, 200, { ...set, state: empty ? 'not_started' : 'ready' });
+		}
 		if (at === '/hosting/test') {
 			const checks = [
 				{ part: 'run', ok: true, message: "Connected to Cloud Run in 'nomi-prod', asia-southeast2." },

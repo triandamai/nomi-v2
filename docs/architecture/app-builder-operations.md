@@ -7,6 +7,24 @@ Not yet done against real accounts: every procedure here was run against stand-i
 Cloudflare, Fly.io and the registry in the automated tests. Do the [rehearsal](#rehearsal) on
 staging before pointing production at Cloud Run.
 
+## Set Google up from Admin
+
+Admin → Configuration → App hosting → Google Cloud Run → **Set up Google Cloud** does most of the three
+Google sections below. Before it: a Google Cloud project with billing, a service account for Nomi with a
+JSON key, saved there with the region; Cloudflare's account and token; and where Relay's images are.
+
+1. Copy the command it shows into Cloud Shell. It turns the APIs on, makes `nomi-builder` and gives
+   Nomi's service account its roles, some of them only for the setup. Nomi never holds the right to
+   hand out rights, so a person does this.
+2. Paste the key of the registry Relay's images are in, choose the database server's size and start.
+   It finds the router's KV, makes the build bucket, the `nomi-images` repository, the private network,
+   the `nomi-apps` database server and the shared Relay, and saves each in the settings.
+3. When it's ready, run the second command, which takes the setup's extra roles back.
+
+What's set already is left alone, so a setup that stopped goes on from there. The database server lets
+in only the address Nomi calls out from when it's made; if that changes, add the new one in Google Cloud.
+The steps below say what it makes, and how to do it by hand.
+
 ## Set up Cloud Run
 
 1. **Google Cloud project.** Use one that holds nothing else. Turn on the Cloud Run Admin, Secret
