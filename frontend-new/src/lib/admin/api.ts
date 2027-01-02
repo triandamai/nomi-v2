@@ -182,6 +182,17 @@ export type UserStorage = {
 
 export type AdminOrg = { id: string; name: string };
 
+/** The model a plan runs each kind of work on; null is the one set for everyone. */
+export type PlanModels = {
+	chat: string | null;
+	files: string | null;
+	coding: string | null;
+	design: string | null;
+	design_pictures: string | null;
+	/** A picture service's model, not one of the chat models. */
+	make_pictures: string | null;
+};
+
 export type Plan = {
 	id: string;
 	slug: string;
@@ -209,6 +220,7 @@ export type Plan = {
 	sandbox_size?: string | null;
 	all_models?: boolean;
 	model_ids?: string[];
+	models?: PlanModels;
 };
 
 export type AdminPlan = Plan & { subscribers: number };
@@ -475,13 +487,33 @@ export type SharedProductionRelayStatus = {
 	projects: number;
 };
 
+export type GoogleSetupStep = 'address' | 'builds' | 'registry' | 'database' | 'relay';
+
+export type GoogleSetupStatus = {
+	google_configured: boolean;
+	cloudflare_configured: boolean;
+	relay_images_configured: boolean;
+	needs_registry_key: boolean;
+	database_configured: boolean;
+	project: string | null;
+	region: string | null;
+	allow_command: string | null;
+	revoke_command: string | null;
+	state: 'not_started' | 'running' | 'ready' | 'failed';
+	step: GoogleSetupStep | null;
+	error: string | null;
+	updated_at: string | null;
+};
+
 export type ShipyardBuilderStatus = {
 	configured: boolean;
 	shipyard_available: boolean;
 	url: string | null;
 };
 
-export type TestResult = { success: boolean; message: string };
+export type HostingCheckPart = 'run' | 'build' | 'registry' | 'database' | 'relay' | 'address';
+export type HostingCheck = { part: HostingCheckPart; ok: boolean; message: string };
+export type TestResult = { success: boolean; message: string; checks?: HostingCheck[] };
 
 export type SandboxTestStep = 'create' | 'start' | 'command' | 'packages';
 export type SandboxTestReason =
@@ -866,6 +898,18 @@ export type SandboxEntry = {
 	attempts: number;
 	error: string | null;
 	created_at: string;
+};
+
+/** A project in the sandbox log: what its sandbox changed to last, and how much there is to read. */
+export type SandboxProject = {
+	project_id: string;
+	project_name: string;
+	owner_email: string | null;
+	provider: string;
+	state: string;
+	changed_at: string;
+	entries: number;
+	problems: number;
 };
 
 export type TurnProblem = { kind: 'no_answer' | 'cut_off' | 'hand_off' | 'retried'; agent: string; model: string | null; detail: string };

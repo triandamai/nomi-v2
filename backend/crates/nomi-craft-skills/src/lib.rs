@@ -1,3 +1,7 @@
+pub mod named_style;
+
+use named_style::Style;
+
 pub struct Reference {
     pub name: &'static str,
     pub text: &'static str,
@@ -70,6 +74,7 @@ pub struct CraftContext<'a> {
     pub has_approved_design: bool,
     pub is_revision: bool,
     pub page_count: usize,
+    pub style: Option<Style>,
     pub request_text: &'a str,
 }
 
@@ -122,6 +127,13 @@ const CANONICAL_ORDER: &[&str] = &[
     "colors",
     "ui",
     "taste",
+    "minimalist",
+    "professional",
+    "elegant",
+    "bold",
+    "futuristic",
+    "soft",
+    "editorial",
     "design-system",
     "writing",
     "accessibility",
@@ -197,6 +209,13 @@ fn should_include(skill: &Skill, meta: &Frontmatter, ctx: &CraftContext<'_>) -> 
         Delivery::Always => true,
         Delivery::AutoWhen => match skill.name {
             "product-showcase" => ctx.is_landing_or_media || matches_any(ctx.request_text, SHOWCASE_KEYWORDS),
+            "minimalist" => ctx.style == Some(Style::Minimalist) && !ctx.has_approved_design,
+            "professional" => ctx.style == Some(Style::Professional) && !ctx.has_approved_design,
+            "elegant" => ctx.style == Some(Style::Elegant) && !ctx.has_approved_design,
+            "bold" => ctx.style == Some(Style::Bold) && !ctx.has_approved_design,
+            "futuristic" => ctx.style == Some(Style::Futuristic) && !ctx.has_approved_design,
+            "soft" => ctx.style == Some(Style::Soft) && !ctx.has_approved_design,
+            "editorial" => ctx.style == Some(Style::Editorial) && !ctx.has_approved_design,
             "build-from-design" => ctx.has_approved_design,
             "feedback-loop" => ctx.is_revision || matches_any(ctx.request_text, FEEDBACK_KEYWORDS),
             _ => false,
@@ -232,7 +251,7 @@ mod tests {
 
     #[test]
     fn every_compiled_skill_has_valid_frontmatter_and_fits_budget() {
-        assert_eq!(SKILLS.len(), 12);
+        assert_eq!(SKILLS.len(), 19);
         let mut seen = HashSet::new();
         for skill in SKILLS {
             let (meta, body) = frontmatter(skill.text).unwrap_or_else(|| panic!("{} missing frontmatter", skill.name));
@@ -254,6 +273,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Buatkan kasir toko roti dengan daftar produk dan keranjang",
         };
         assert_eq!(
@@ -271,6 +291,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Dashboard kasir harian",
         };
         assert_eq!(
@@ -294,6 +315,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Bikinin halaman depan buat villa keluarga di Sidemen",
         };
         assert!(names(&indonesian_landing).contains(&"product-showcase"));
@@ -308,6 +330,7 @@ mod tests {
             has_approved_design: true,
             is_revision: false,
             page_count: 4,
+            style: None,
             request_text: "Buat landing page profil usaha dengan bento fitur",
         };
         let selected = names(&with_design_and_pages);
@@ -325,6 +348,7 @@ mod tests {
             has_approved_design: true,
             is_revision: false,
             page_count: 6,
+            style: None,
             request_text: "design system component kit landing page",
         };
         let selected = names(&ctx);
@@ -343,6 +367,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Kasir toko kopi",
         };
         let rendered = render_for_brief(&ctx);
@@ -361,6 +386,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Dashboard operasional toko",
         };
         let rendered = render_for_brief(&ctx);
@@ -374,12 +400,7 @@ mod tests {
         assert!(rendered.contains("prompt") && rendered.contains("flat"), "must keep prompt/search bars flat");
         assert!(rendered.contains("soft gradient") || rendered.contains("soft background gradient"), "must ban soft gradients filling empty backgrounds");
         assert!(rendered.contains("hue family"), "must preserve hue family on redesigns");
-        assert!(
-            rendered.contains("Match font personality to the subject")
-                && rendered.contains("Playful")
-                && rendered.contains("never as a universal default"),
-            "must map font personality to theme and prevent quirky display fonts becoming a universal default"
-        );
+        assert!(rendered.contains("Match font personality to the subject"), "must map font personality to the subject");
         assert!(!rendered.contains("figma-check") && !rendered.contains("Auto Layout") && !rendered.contains("kits/lime") && !rendered.contains("kits/coss-ui") && !rendered.contains("kits/bencho"));
         assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
     }
@@ -393,6 +414,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Buatkan aplikasi kasir warung bakso",
         };
         assert!(!names(&fresh_v1).contains(&"feedback-loop"));
@@ -413,6 +435,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "Font-nya gak cocok, bikin lebih tenang tapi header jangan diubah",
         };
         assert!(names(&sora_critique).contains(&"feedback-loop"));
@@ -427,6 +450,7 @@ mod tests {
             has_approved_design: false,
             is_revision: false,
             page_count: 1,
+            style: None,
             request_text: "App catatan harian di desktop",
         };
         let rendered = render_for_brief(&ctx);
@@ -447,6 +471,7 @@ mod tests {
                 has_approved_design: false,
                 is_revision: false,
                 page_count: 1,
+                style: None,
                 request_text: "Layar jadwal barbershop 4 kursi",
             });
             let pass = rendered.split("## Subtract before showing").nth(1).expect("the deletion pass is always there");
@@ -460,5 +485,170 @@ mod tests {
             assert!(pass.contains("no feature nobody asked for"), "{pass}");
             assert!(rendered.len() < 22_000, "core bundle grew past budget: {} bytes", rendered.len());
         }
+    }
+
+    fn bundles_for_koda_and_sora() -> [String; 2] {
+        [Audience::Koda, Audience::Sora].map(|audience| {
+            render_for_brief(&CraftContext {
+                audience,
+                static_canvas: false,
+                is_landing_or_media: true,
+                has_approved_design: false,
+                is_revision: false,
+                page_count: 1,
+                style: None,
+                request_text: "Undangan nikah digital satu layar",
+            })
+        })
+    }
+
+    #[test]
+    fn grounds_are_neutral_greys_and_never_pure_black_white_or_cream() {
+        for rendered in bundles_for_koda_and_sora() {
+            let ground = rendered.lines().find(|line| line.starts_with("- Ground:")).expect("the ground rule is always there");
+            for part in ["untinted greys", "`#000000`", "`#FFFFFF`", "No cream", "reference", "unless the person asks"] {
+                assert!(ground.contains(part), "{part} is missing: {ground}");
+            }
+            assert!(!rendered.contains("keep warm cream"), "no other rule may invite cream back");
+            assert!(!rendered.contains("(pure black, white"), "no other rule may invite pure black or white back");
+        }
+    }
+
+    #[test]
+    fn product_shots_are_never_tilted() {
+        let showcase = SKILLS.iter().find(|skill| skill.name == "product-showcase").unwrap().text;
+        assert!(showcase.contains("Never tilt"));
+        assert!(!showcase.contains("subtle tilt"));
+    }
+
+    #[test]
+    fn no_skill_offers_a_quirky_display_font_by_name() {
+        for skill in SKILLS {
+            for font in ["Bricolage", "Space Grotesk", "Syne", "Anybody", "Gabarito"] {
+                assert!(!skill.text.contains(font), "{} names {font}", skill.name);
+            }
+        }
+        for rendered in bundles_for_koda_and_sora() {
+            assert!(rendered.contains("only when the person asks for a playful brand"), "{rendered}");
+        }
+    }
+
+    fn minimalist_ctx(audience: Audience) -> CraftContext<'static> {
+        CraftContext {
+            audience,
+            static_canvas: false,
+            is_landing_or_media: false,
+            has_approved_design: false,
+            is_revision: false,
+            page_count: 1,
+            style: Some(Style::Minimalist),
+            request_text: "Halaman produk sepatu kulit",
+        }
+    }
+
+    #[test]
+    fn the_minimalist_style_reaches_koda_and_sora_only_when_the_person_asked_for_it() {
+        let asked = minimalist_ctx(Audience::Koda);
+        assert!(names(&asked).contains(&"minimalist"));
+        assert!(!names(&CraftContext { style: None, ..asked }).contains(&"minimalist"));
+        assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&"minimalist"), "an approved design decides how the app looks");
+        assert!(names(&minimalist_ctx(Audience::Sora)).contains(&"minimalist"));
+    }
+
+    #[test]
+    fn the_professional_style_reaches_koda_and_sora_only_when_asked_for() {
+        let asked = CraftContext { style: Some(Style::Professional), ..minimalist_ctx(Audience::Koda) };
+        assert!(names(&asked).contains(&"professional") && !names(&asked).contains(&"minimalist"));
+        assert!(!names(&minimalist_ctx(Audience::Koda)).contains(&"professional"));
+        assert!(!names(&CraftContext { style: None, ..asked }).contains(&"professional"));
+        assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&"professional"), "an approved design decides how the app looks");
+        assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&"professional"));
+        let rendered = render_for_brief(&asked);
+        let style = rendered.split("# Professional\n").nth(1).expect("the style is there").split("\n# ").next().unwrap();
+        for part in ["real product at work", "36-104 px", "like a receipt", "accessibility", "initials"] {
+            assert!(style.contains(part), "{part} is missing: {style}");
+        }
+        for brand in ["Supabase", "Anthropic", "Fresha", "Granola", "Notion"] {
+            assert!(!style.contains(brand), "{brand} is someone else's brand");
+        }
+        assert!(style.len() < 3_800, "{} bytes", style.len());
+    }
+
+    #[test]
+    fn the_four_styles_from_real_picks_reach_koda_and_sora_only_when_asked_for() {
+        for (style, skill, other) in [(Style::Bold, "bold", "futuristic"), (Style::Futuristic, "futuristic", "bold"), (Style::Soft, "soft", "editorial"), (Style::Editorial, "editorial", "soft")] {
+            let asked = CraftContext { style: Some(style), ..minimalist_ctx(Audience::Koda) };
+            assert!(names(&asked).contains(&skill) && !names(&asked).contains(&other) && !names(&asked).contains(&"minimalist"));
+            assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&skill));
+            assert!(!names(&CraftContext { style: None, ..asked }).contains(&skill));
+            assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&skill), "an approved design decides how the app looks");
+        }
+    }
+
+    #[test]
+    fn the_elegant_style_reaches_koda_and_sora_only_when_asked_for() {
+        let asked = CraftContext { style: Some(Style::Elegant), ..minimalist_ctx(Audience::Koda) };
+        assert!(names(&asked).contains(&"elegant") && !names(&asked).contains(&"minimalist"));
+        assert!(!names(&minimalist_ctx(Audience::Koda)).contains(&"elegant"));
+        assert!(!names(&CraftContext { style: None, ..asked }).contains(&"elegant"));
+        assert!(!names(&CraftContext { has_approved_design: true, ..asked }).contains(&"elegant"), "an approved design decides how the app looks");
+        assert!(names(&CraftContext { audience: Audience::Sora, ..asked }).contains(&"elegant"));
+        let rendered = render_for_brief(&asked);
+        let style = rendered.split("# Elegant\n").nth(1).expect("the style is there").split("\n# ").next().unwrap();
+        for part in ["One thing leads", "20-90 words", "thick and thin strokes", "neutral grey", "Black with gold", "never hide a price", "accessibility"] {
+            assert!(style.contains(part), "{part} is missing: {style}");
+        }
+        for brand in ["Everlane", "Rosewood", "Oura", "Leica", "Loewe", "Kopi Kenangan", "Heatherwick"] {
+            assert!(!style.contains(brand), "{brand} is someone else's brand");
+        }
+        assert!(style.len() < 3_800, "{} bytes", style.len());
+    }
+
+    #[test]
+    fn a_landing_page_has_no_fixed_list_of_parts() {
+        for rendered in bundles_for_koda_and_sora() {
+            assert!(!rendered.contains("Closing CTA"), "the list every template follows is back");
+            assert!(rendered.contains("no standard order of parts") && rendered.contains("`## Layout`"), "{rendered}");
+        }
+    }
+
+    #[test]
+    fn koda_and_sora_write_headings_that_carry_a_fact_and_never_a_slogan() {
+        for rendered in bundles_for_koda_and_sora() {
+            let writing = rendered.split("# Writing\n").nth(1).expect("writing is always there").split("\n# ").next().unwrap();
+            for part in [
+                "landing pages included",
+                "The text below adds what the heading doesn't say",
+                "Win people with the exact work it saves them",
+                "would the owner say it aloud to a customer",
+                "no slogan, wordplay on the name",
+                "`tanpa ribet`",
+                "`data kamu tetap milik kamu`",
+                "no FAQ that repeats the page",
+                "tell the person what you assumed",
+                "Never invent proof, prices, numbers",
+                "`Simpan produk`",
+                "`Hapus 3 produk?`",
+                "Retry buttons name what is retried",
+                "`Reset filter`",
+            ] {
+                assert!(writing.contains(part), "{part} is missing: {writing}");
+            }
+            assert!(!writing.contains("in UI chrome"), "slogans are out everywhere, not only in buttons and menus");
+            assert!(!writing.contains("German"), "{writing}");
+        }
+    }
+
+    #[test]
+    fn the_minimalist_style_carries_the_measured_target_and_keeps_work_screens_whole() {
+        let rendered = render_for_brief(&minimalist_ctx(Audience::Koda));
+        let style = rendered.split("# Minimalist and Clean").nth(1).expect("the style is there").split("\n# ").next().unwrap();
+        for part in ["at most 45 words", "2-4 text sizes", "one large open area", "fills at least 70%", "any other business", "cashier", "accessibility"] {
+            assert!(style.contains(part), "{part} is missing: {style}");
+        }
+        for brand in ["Leica", "Loewe", "Kinfolk", "Gretel", "Chipperfield"] {
+            assert!(!style.contains(brand), "{brand} is someone else's brand");
+        }
+        assert!(style.len() < 3_000, "{} bytes", style.len());
     }
 }

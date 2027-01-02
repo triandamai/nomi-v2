@@ -183,7 +183,7 @@ impl LlmError {
         let (_, status) = provider_and_status(text);
         let lower = text.to_lowercase();
         let provider = text.split_once(" returned ").or_else(|| text.split_once(" stream error")).map(|(name, _)| name.trim().to_string()).filter(|n| !n.is_empty() && !n.contains(' '));
-        let body = text.split_once(" returned ").and_then(|(_, rest)| rest.split_once(": ")).map(|(_, body)| body).unwrap_or(text);
+        let body = text.split_once(" returned ").and_then(|(_, rest)| rest.split_once(": ")).map(|(_, body)| body).or_else(|| text.split_once(" stream error: ").map(|(_, body)| body)).unwrap_or(text);
         let kind = if CONTENT_FILTER_MARKERS.iter().any(|m| lower.contains(m)) {
             "content_filter"
         } else if out_of_credits(status, &lower) {

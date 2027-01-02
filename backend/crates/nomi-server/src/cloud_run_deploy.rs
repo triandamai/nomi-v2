@@ -33,6 +33,9 @@ const IMAGE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 const ANSWER_ATTEMPTS: u32 = 3;
 const ANSWER_PAUSE: Duration = Duration::from_millis(1500);
+/// What a version that didn't start printed takes Google a moment to hand over.
+const PRINTED_ATTEMPTS: u32 = 4;
+const PRINTED_LINES: u32 = 60;
 
 pub fn cloud_run_error(e: CloudRunError) -> ApiError {
     tracing::error!(error = %e, "Google Cloud Run");
@@ -379,14 +382,21 @@ impl Job {
             serving: serving.map(str::to_string),
         };
         let kept = if serving.is_some() { "; the previous version is still live" } else { "" };
-        client.deploy(&spec).await.map_err(|e| {
-            let why = match &e {
-                CloudRunError::Rejected(_) | CloudRunError::TimedOut => format!("the new version didn't start{kept}. Check that the app starts without errors, then publish again."),
-                _ => cloud_run_error(e.clone()).1,
-            };
+        if let Err(e) = client.deploy(&spec).await {
             tracing::warn!(publish_id = %self.publish_id, error = %e, "Cloud Run revision not ready");
-            Stopped::at("cloud_run_deploy")(why)
-        })?;
+            let step = "cloud_run_deploy";
+            let (why, reason) = match &e {
+                CloudRunError::Rejected(said) => (format!("the new version didn't start{kept}. Check that the app starts without errors, then publish again."), Some(said.as_str())),
+                CloudRunError::TimedOut => (format!("the new version didn't start{kept}. Check that the app starts without errors, then publish again."), None),
+                _ => return Err(Stopped::at(step)(cloud_run_error(e).1)),
+            };
+            let failure = PublishFailure {
+                tail: reason.and_then(|said| without_links(said, &self.config.project)).into_iter().collect(),
+                runtime_logs: self.printed(&client).await,
+                ..deploy_failure(self.publish_id, step, &why)
+            };
+            return Err(Stopped { step, why, failure: Some(failure) });
+        }
         if !self.still_wanted().await {
             return Ok(None);
         }
@@ -401,7 +411,9 @@ impl Job {
         let step = "cloud_run_secrets";
         let mut bound = BTreeMap::new();
         let database = self.database.as_ref().map(|d| (DATABASE_URL.to_string(), database_secret(&self.environment), d.pooler_url.clone()));
-        let relay = self.relay_secrets.iter().map(|(name, value)| (name.clone(), name.clone(), value.clone()));
+        // Google refuses a name that's both a value and a secret; what visitors get anyway is a value.
+        let public = |name: &str| self.public_env.iter().any(|(public, _)| public == name);
+        let relay = self.relay_secrets.iter().filter(|(name, _)| !public(name)).map(|(name, value)| (name.clone(), name.clone(), value.clone()));
         for (variable, kept_as, value) in relay.chain(database) {
             let id = secret_id(self.project_id, &kept_as);
             let version = client.put_secret(&id, &value, identity, &mark_of(&self.settings_key, &id, &value)).await.map_err(Stopped::google(step))?;
@@ -410,7 +422,7 @@ impl Job {
         let names = crate::routes::project_secrets::names(&self.pool, self.project_id).await.map_err(|(_, why)| Stopped::at(step)(why))?;
         let mut unknown = Vec::new();
         for name in names {
-            if bound.contains_key(&name) || self.public_env.iter().any(|(public, _)| *public == name) {
+            if bound.contains_key(&name) || public(&name) {
                 continue;
             }
             let id = secret_id(self.project_id, &name);
@@ -425,6 +437,21 @@ impl Job {
             return Err(Stopped::at(step)(format!("set these secrets again before publishing, they were kept at the previous hosting: {}", unknown.join(", "))));
         }
         Ok(bound)
+    }
+
+    /// What the version that didn't start printed; nothing when it never got that far.
+    async fn printed(&self, client: &CloudRunClient<'_>) -> Vec<String> {
+        for attempt in 1..=PRINTED_ATTEMPTS {
+            match client.revision_logs(&self.service, &self.revision, PRINTED_LINES).await {
+                Ok(lines) if lines.is_empty() && attempt < PRINTED_ATTEMPTS => tokio::time::sleep(ANSWER_PAUSE).await,
+                Ok(lines) => return lines,
+                Err(error) => {
+                    tracing::warn!(publish_id = %self.publish_id, %error, "couldn't read what the new version printed");
+                    break;
+                }
+            }
+        }
+        Vec::new()
     }
 
     async fn push(&self, artifact: &nomi_fly::FlyBuildArtifact) -> Result<PushedImage, Stopped> {
@@ -495,6 +522,14 @@ async fn used_secrets(pool: &PgPool, project_id: Uuid) -> Result<BTreeSet<String
     .fetch_all(pool)
     .await?;
     Ok(ids.into_iter().collect())
+}
+
+/// What Google said, without where the operator's project is.
+fn without_links(said: &str, project: &str) -> Option<String> {
+    let words: Vec<String> = said.split_whitespace().filter(|word| !word.contains("://")).map(|word| word.replace(project, "…")).collect();
+    let said = words.join(" ");
+    let said = said.trim_end_matches(" Logs:").trim();
+    (!said.is_empty()).then(|| said.to_string())
 }
 
 /// Whether the app answers at `uri` with anything but an error of its own. A redirect or a

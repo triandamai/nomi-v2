@@ -44,7 +44,9 @@ impl ReferenceSite {
     pub fn from_settings(address: Option<String>, key: Option<String>) -> Option<Self> {
         let given = |setting: Option<String>| setting.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         let (address, key) = (given(address)?, given(key)?);
-        Some(Self { url: format!("{}/api/mcp", address.trim_end_matches('/')), key, answers_within: REFERENCES_ANSWER_WITHIN })
+        let address = address.trim_end_matches('/');
+        let site = address.strip_suffix("/api/mcp").unwrap_or(address);
+        Some(Self { url: format!("{site}/api/mcp"), key, answers_within: REFERENCES_ANSWER_WITHIN })
     }
 
     pub fn notes_url(&self) -> String {

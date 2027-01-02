@@ -109,12 +109,10 @@ async fn voice_view(state: &AppState, conn: &mut sqlx::PgConnection) -> Result<(
     ))
 }
 
-const OFFERED_MODELS: [(&str, &str); 2] = [(images::MUSE, "Muse Image 2"), (images::NANO_BANANA, "Nano Banana 2.1")];
-
 async fn pictures_view(state: &AppState, conn: &mut sqlx::PgConnection) -> Result<(Value, bool), ApiError> {
     let (settings, secrets) = images::settings_with(conn, &state.settings_key).await.map_err(db_error)?;
-    let mut models: Vec<Value> = OFFERED_MODELS.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
-    if OFFERED_MODELS.iter().all(|(id, _)| *id != settings.model) {
+    let mut models: Vec<Value> = images::OFFERED_MODELS.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    if images::OFFERED_MODELS.iter().all(|(id, _)| *id != settings.model) {
         models.push(json!({ "id": settings.model, "name": settings.model }));
     }
     let ready = !images::makers(&settings, &secrets, images::server_key).is_empty();
@@ -350,7 +348,7 @@ pub async fn save_tool_settings(
         images::TOOL_NAME => {
             let req: PictureSettingsRequest = serde_json::from_value(body).map_err(|_| (StatusCode::BAD_REQUEST, "invalid settings"))?;
             let (saved, secrets) = images::settings_with(&mut conn, &state.settings_key).await.map_err(db_error)?;
-            if req.model != saved.model && OFFERED_MODELS.iter().all(|(id, _)| *id != req.model) {
+            if req.model != saved.model && images::OFFERED_MODELS.iter().all(|(id, _)| *id != req.model) {
                 return Err((StatusCode::BAD_REQUEST, "pick a model"));
             }
             let secrets = changed_secrets(&state, secrets, images::OPENROUTER_SECRET_NAME, req.api_key, req.clear_api_key);

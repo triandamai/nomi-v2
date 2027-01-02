@@ -15,12 +15,15 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::OnceCell;
 
+mod setup;
+
 const RUN_API: &str = "https://run.googleapis.com";
 const SECRETS_API: &str = "https://secretmanager.googleapis.com";
 const IAM_API: &str = "https://iam.googleapis.com";
 const LOGGING_API: &str = "https://logging.googleapis.com";
 const BUILD_API: &str = "https://cloudbuild.googleapis.com";
 const STORAGE_API: &str = "https://storage.googleapis.com";
+const ARTIFACTS_API: &str = "https://artifactregistry.googleapis.com";
 /// How long a build may wait for a machine.
 const BUILD_QUEUE: Duration = Duration::from_secs(5 * 60);
 /// Between the end of a build's own time and Google saying so.
@@ -46,7 +49,9 @@ const OPEN: &str = "INGRESS_TRAFFIC_ALL";
 const CLOSED: &str = "INGRESS_TRAFFIC_NONE";
 
 pub const DEFAULT_REGION: &str = "asia-southeast2";
-pub const DEFAULT_RUNTIME_IMAGE: &str = "node:22-alpine";
+/// The same system Cloud Build builds on: a package with its own machine code only runs on the one
+/// it was installed for.
+pub const DEFAULT_RUNTIME_IMAGE: &str = "node:22-bookworm-slim";
 pub const DEFAULT_CPU: u64 = 1;
 pub const DEFAULT_MEMORY_MB: u64 = 512;
 pub const DEFAULT_MAX_INSTANCES: u64 = 3;
@@ -123,6 +128,7 @@ pub struct CloudRunConfig {
     logging_api: String,
     build_api: String,
     storage_api: String,
+    artifacts_api: String,
     poll_every: Duration,
     give_up_after: Duration,
 }
@@ -145,6 +151,7 @@ impl CloudRunConfig {
             logging_api: LOGGING_API.into(),
             build_api: BUILD_API.into(),
             storage_api: STORAGE_API.into(),
+            artifacts_api: ARTIFACTS_API.into(),
             poll_every: POLL_EVERY,
             give_up_after: GIVE_UP_AFTER,
         }
@@ -157,7 +164,8 @@ impl CloudRunConfig {
         self.iam_api = base.clone();
         self.logging_api = base.clone();
         self.build_api = base.clone();
-        self.storage_api = base;
+        self.storage_api = base.clone();
+        self.artifacts_api = base;
         self
     }
 
@@ -165,6 +173,11 @@ impl CloudRunConfig {
         self.poll_every = every;
         self.give_up_after = give_up_after;
         self
+    }
+
+    /// The email of the service account Nomi works as.
+    pub fn account(&self) -> &str {
+        &self.key.client_email
     }
 
     /// The email an app's identity has.
@@ -647,13 +660,20 @@ impl<'a> CloudRunClient<'a> {
     /// The newest `tail` lines the service printed or answered, oldest first. `since` is an
     /// RFC 3339 time the caller has checked.
     pub async fn logs(&self, service: &str, tail: u32, since: Option<&str>) -> Result<Vec<String>, CloudRunError> {
-        let mut filter = format!(
-            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"{service}\" AND resource.labels.location=\"{}\"",
+        let since = since.map(|since| format!(" AND timestamp>=\"{since}\"")).unwrap_or_default();
+        self.log_lines(service, tail, &since).await
+    }
+
+    /// What one version printed, oldest first.
+    pub async fn revision_logs(&self, service: &str, revision: &str, tail: u32) -> Result<Vec<String>, CloudRunError> {
+        self.log_lines(service, tail, &format!(" AND resource.labels.revision_name=\"{revision}\"")).await
+    }
+
+    async fn log_lines(&self, service: &str, tail: u32, only: &str) -> Result<Vec<String>, CloudRunError> {
+        let filter = format!(
+            "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"{service}\" AND resource.labels.location=\"{}\"{only}",
             self.config.region
         );
-        if let Some(since) = since {
-            filter.push_str(&format!(" AND timestamp>=\"{since}\""));
-        }
         let wanted = json!({
             "resourceNames": [format!("projects/{}", self.config.project)],
             "filter": filter,
@@ -680,6 +700,18 @@ impl<'a> CloudRunClient<'a> {
             Ok(_) | Err(CloudRunError::Exists) => Ok(self.config.identity_email(account_id)),
             Err(why) => Err(why),
         }
+    }
+
+    pub async fn has_identity(&self, account_id: &str) -> Result<bool, CloudRunError> {
+        let email = self.config.identity_email(account_id);
+        Ok(missing(self.send(self.http.get(format!("{}/{email}", self.identities())))).await?.is_some())
+    }
+
+    /// Whether the key may look at builds in `region`, or in Cloud Run's region.
+    pub async fn verify_builds(&self, region: Option<&str>) -> Result<(), CloudRunError> {
+        let region = region.unwrap_or(&self.config.region);
+        let builds = format!("{}/v1/projects/{}/locations/{region}/builds", self.config.build_api, self.config.project);
+        self.send(self.http.get(builds).query(&[("pageSize", "1")])).await.map(|_| ())
     }
 
     pub async fn delete_identity(&self, account_id: &str) -> Result<(), CloudRunError> {

@@ -2,6 +2,8 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 const SHARE_RE = /^dev-[0-9a-f]{32}(-staging)?$/;
 const ROUTER_HEADER = 'x-nomi-router';
+// x-forwarded-host may be rewritten by a proxy in front of Nomi's API; this one isn't.
+const OPENED_HEADER = 'x-nomi-opened';
 
 export function normalizeHost(rawHost) {
 	const withoutPort = String(rawHost ?? '')
@@ -107,6 +109,7 @@ async function openSharedLink(request, env, { hostname, staging, url }) {
 	headers.set('x-forwarded-proto', 'https');
 	headers.set('x-forwarded-for', request.headers.get('cf-connecting-ip') ?? '');
 	headers.set(ROUTER_HEADER, known.key);
+	headers.set(OPENED_HEADER, hostname);
 	try {
 		return await fetch(new Request(target, new Request(request, { headers, redirect: 'manual' })));
 	} catch {
@@ -121,7 +124,7 @@ export default {
 		if (url.pathname === '/__nomi_router_health') {
 			return Response.json(
 				{ status: 'ok', base_domain: baseDomain },
-				{ headers: { 'cache-control': 'no-store' } }
+				{ headers: { 'cache-control': 'no-store', 'x-nomi-router-previews': '1' } }
 			);
 		}
 
@@ -155,6 +158,7 @@ export default {
 
 		const headers = new Headers(request.headers);
 		headers.delete(ROUTER_HEADER);
+		headers.delete(OPENED_HEADER);
 		headers.set('x-forwarded-host', hostname);
 		headers.set('x-forwarded-proto', url.protocol.replace(':', '') || 'https');
 

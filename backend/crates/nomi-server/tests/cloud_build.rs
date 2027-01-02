@@ -65,7 +65,8 @@ async fn world(pool: &PgPool, npm: &str, bucket: Option<&str>) -> World {
     let google = Google { bucket: Default::default(), asked: Default::default(), folder: Arc::new(folder.path().to_path_buf()) };
     let router = Router::new()
         .route("/token", post(|| async { Json(json!({ "access_token": "t" })) }))
-        .route("/v1/projects/nomi-prod/locations/asia-southeast1/builds", post(start))
+        .route("/v1/projects/nomi-prod/locations/asia-southeast1/builds", post(start).get(|| async { Json(json!({})) }))
+        .route("/v1/projects/nomi-prod/serviceAccounts/:email", get(|Path(email): Path<String>| async move { if email.starts_with("nomi-builder@") { StatusCode::OK } else { StatusCode::NOT_FOUND } }))
         .route("/v1/projects/nomi-prod/locations/asia-southeast1/builds/b1", get(|| async { Json(json!({ "status": "SUCCESS" })) }))
         .route("/nomi-builds/*name", any(object))
         .with_state(google.clone());
@@ -124,6 +125,18 @@ async fn a_build_that_fails_says_what_it_printed(pool: PgPool) {
     let BuildError::CompileFailed { runner, message, log_tail } = world.runner.build_node(&request()).await.unwrap_err() else { panic!("it's the app's own fault") };
     assert_eq!((runner, message.as_str()), ("cloud_build", "npm run build exited with code 3"));
     assert_eq!(log_tail, ["Unexpected token in Menu.svelte"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_check_tries_the_bucket_and_leaves_nothing_in_it(pool: PgPool) {
+    let good = world(&pool, NPM, Some("nomi-builds")).await;
+    good.runner.check().await.unwrap();
+    assert!(good.google.bucket.lock().unwrap().is_empty());
+    let values = BTreeMap::from([("cloud_build_bucket".to_string(), "someone-elses".to_string())]);
+    let user: Uuid = sqlx::query_scalar("SELECT id FROM users LIMIT 1").fetch_one(&pool).await.unwrap();
+    nomi_settings::config::save(&pool, &TEST_SETTINGS_KEY, &nomi_settings::config::BUILD_RUNNER, &values, user).await.unwrap();
+    let why = good.runner.check().await.unwrap_err();
+    assert!(why.contains("someone-elses"), "{why}");
 }
 
 #[sqlx::test(migrations = "../../migrations")]

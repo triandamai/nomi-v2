@@ -114,13 +114,16 @@ export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
 const LINE_EVERY_MS = 5_000;
+const DEPLOY_RETRY_MS = 1_500;
+const DEPLOY_RETRY_MOST_MS = 30_000;
+const DEPLOY_TRIES_BEFORE_SAYING_SO = 3;
 const PICTURE_AFTER_MS = 20_000;
 /** Changes the project's own data doesn't carry: only the panel showing them reads again, if it has. */
 const PANEL_EVENTS: Record<string, (ws: Workspace) => void> = {
 	'issues.changed': (ws) => void (ws.board && ws.loadBoard()),
 	'comments.changed': (ws) => void (ws.commentsLoaded && ws.loadComments()),
 	'roadmap.updated': (ws) => void (ws.roadmapData && ws.loadRoadmap()),
-	'publish_request.changed': () => {},
+	'publish_request.changed': (ws) => void ws.refresh(),
 	'memory.updated': () => {},
 	'personalize.updated': () => {},
 	'skills.updated': () => {},
@@ -164,10 +167,37 @@ export class Workspace {
 
 		$effect(() => {
 			const next = this.#data().deploy;
+			const id = this.projectId;
 			untrack(() => {
-				if (next) this.settled(this.deploy, next);
-				this.deploy = next;
+				const before = this.#deployOf === id ? this.deploy : null;
+				this.#deployOf = id;
+				if (next) this.settled(before, next);
+				this.#deployKnown(next ?? before);
 			});
+		});
+		$effect(() => {
+			if (this.deploy) return;
+			void this.projectId;
+			const brought = this.#data().deployReady;
+			let stopped = false;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const look = async (tries: number) => {
+				await this.refresh();
+				if (stopped || this.deploy) return;
+				if (tries >= DEPLOY_TRIES_BEFORE_SAYING_SO) this.deployFailed = true;
+				timer = setTimeout(() => void look(tries + 1), Math.min(DEPLOY_RETRY_MS * 2 ** (tries - 1), DEPLOY_RETRY_MOST_MS));
+			};
+			void Promise.resolve(brought)
+				.catch(() => null)
+				.then((first) => {
+					if (stopped || untrack(() => this.deploy)) return;
+					if (first) this.#deployKnown(first);
+					else void look(1);
+				});
+			return () => {
+				stopped = true;
+				clearTimeout(timer);
+			};
 		});
 		$effect(() => {
 			const approval = this.#data().design?.approval ?? null;
@@ -433,9 +463,9 @@ export class Workspace {
 			let openedBefore = false;
 			const stop = link.onDeployChange((event) => {
 				void this.loadRequests();
-				void this.refresh();
 				const panels = event ? PANEL_EVENTS[event] : undefined;
 				if (panels) return panels(this);
+				void this.refresh();
 				if (event || openedBefore) project.schedule();
 				if (!event) openedBefore = true;
 			});
@@ -466,6 +496,10 @@ export class Workspace {
 
 	// ── Publishing ────────────────────────────────────────────────────────────────────────────
 	deploy = $state<DeployOverview | null>(null);
+	deployFailed = $state(false);
+	#deployOf: string | null = null;
+	#refreshing: Promise<void> | null = null;
+	#refreshAgain = false;
 	now = $state(new Date());
 	readonly liveRow = $derived(this.deploy?.publishes.find((one) => one.is_live && one.environment === 'production'));
 	readonly liveUrl = $derived(this.deploy?.url ?? this.data.live?.url ?? null);
@@ -496,13 +530,40 @@ export class Workspace {
 			.toUpperCase() || '·',
 	);
 
-	async refresh() {
-		const response = await fetch(`/projects/${this.project.id}/deploy`).catch(() => null);
-		if (!response?.ok) return;
-		const next = (await response.json()) as DeployOverview;
-		this.settled(this.deploy, next);
+	#deployKnown(next: DeployOverview | null) {
 		this.deploy = next;
+		this.deployFailed = false;
 	}
+
+	refresh(): Promise<void> {
+		if (this.#refreshing) {
+			this.#refreshAgain = true;
+			return this.#refreshing;
+		}
+		const reading = async () => {
+			do {
+				this.#refreshAgain = false;
+				await this.#readDeploy();
+			} while (this.#refreshAgain);
+		};
+		this.#refreshing = reading().finally(() => (this.#refreshing = null));
+		return this.#refreshing;
+	}
+
+	async #readDeploy() {
+		const id = this.project.id;
+		const response = await fetch(`/projects/${id}/deploy`).catch(() => null);
+		if (!response?.ok) return;
+		const next = (await response.json().catch(() => null)) as DeployOverview | null;
+		if (!next || id !== this.project.id) return;
+		this.settled(this.deploy, next);
+		this.#deployKnown(next);
+	}
+
+	retryDeploy = () => {
+		this.deployFailed = false;
+		void this.refresh();
+	};
 
 	#approvalSeen: { id: string; at: number } | null = null;
 	#approvalShown(id: string, approval: StudioApproval | null) {

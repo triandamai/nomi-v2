@@ -1345,6 +1345,105 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await vi.waitFor(() => expect(email()).toBeNull());
 	});
 
+	describe('before it is known how publishing stands', () => {
+		const overview = { available: true, role: 'admin', url: null, unpublished_changes: 2, backend_setup: null, publishes: [] };
+		const answer = (answers: (asked: number) => Promise<Response> | Response) => {
+			setupFetch();
+			const base = fetchSpy.getMockImplementation()!;
+			const asked = { count: 0 };
+			fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+				if (!url.endsWith('/projects/p1/deploy')) return base(input, init);
+				asked.count += 1;
+				return answers(asked.count);
+			});
+			return asked;
+		};
+		const ok = () => new Response(JSON.stringify(overview), { status: 200 });
+		const button = (target: HTMLElement, text: string) => [...target.querySelectorAll<HTMLButtonElement>('button')].find((one) => !one.closest('.dp-root') && one.textContent?.trim().startsWith(text));
+
+		it.each([1280, 390])('shows Publish and Deployments at once at %i, and fills them in by itself', async (width) => {
+			await page.viewport(width, 800);
+			onTestFinished(initViewport());
+			let arrive!: (response: Response) => void;
+			answer(() => new Promise((resolve) => (arrive = resolve)));
+			const target = mountTarget();
+			await render(WorkspacePage, { target, props: { data: { ...makeData({ liveUrl: null }), deploy: null } as unknown as WorkspaceData } });
+			await vi.waitFor(() => expect(button(target, 'Publish')?.getAttribute('aria-busy')).toBe('true'));
+			if (width > 500) {
+				button(target, 'Deployments')!.click();
+				await vi.waitFor(() => expect(target.querySelector('.dp-root [aria-label="Loading"]')).not.toBeNull());
+			}
+			await vi.waitFor(() => expect(arrive).toBeTypeOf('function'));
+			arrive(ok());
+			if (width > 500) {
+				await vi.waitFor(() => expect(target.querySelector('.dp-root')?.textContent).toContain('Publish deploy #1'));
+				return;
+			}
+			await vi.waitFor(() => expect(button(target, 'Publish')?.textContent).toContain('2'));
+			expect(button(target, 'Publish')?.getAttribute('aria-busy')).not.toBe('true');
+		});
+
+		it('takes the answer the page brought before the rest of its details', async () => {
+			await page.viewport(1280, 800);
+			const asked = answer(ok);
+			const target = mountTarget();
+			const base = makeData({ liveUrl: null });
+			const data = { ...base, deploy: null, deployReady: Promise.resolve(overview), extras: new Promise(() => {}), project: { ...base.project, version: 0, status: 'building' } };
+			await render(WorkspacePage, { target, props: { data: data as unknown as WorkspaceData } });
+			await vi.waitFor(() => expect(button(target, 'Publish')?.textContent).toContain('2'));
+			expect(asked.count).toBe(0);
+		});
+
+		it('looks again after a failed answer, and says so in Deployments when it keeps failing', async () => {
+			await page.viewport(1280, 800);
+			let works = false;
+			const asked = answer(() => (works ? ok() : new Response(null, { status: 503 })));
+			const target = mountTarget();
+			await render(WorkspacePage, { target, props: { data: { ...makeData({ liveUrl: null }), deploy: null } as unknown as WorkspaceData } });
+			await vi.waitFor(() => expect(button(target, 'Deployments')).toBeTruthy());
+			button(target, 'Deployments')!.click();
+			await vi.waitFor(() => expect(target.querySelector('.dp-root')?.textContent).toContain('Deployments couldn’t load'), { timeout: 10_000 });
+			expect(asked.count).toBe(3);
+			expect(target.querySelector('.dp-root')?.textContent).not.toContain('503');
+			works = true;
+			[...target.querySelectorAll<HTMLButtonElement>('.dp-root button')].find((one) => one.textContent?.includes('Retry'))!.click();
+			await vi.waitFor(() => expect(target.querySelector('.dp-root')?.textContent).toContain('Publish deploy #1'));
+		}, 20_000);
+
+		it('keeps what it knew when a reload comes back without it', async () => {
+			await page.viewport(1280, 800);
+			answer(ok);
+			const target = mountTarget();
+			const data = makeData({ liveUrl: null });
+			const view = await render(WorkspacePage, { target, props: { data } });
+			await vi.waitFor(() => expect(button(target, 'Publish')?.textContent).toContain('2'));
+			await view.rerender({ data: { ...data, deploy: null } as unknown as WorkspaceData });
+			expect(button(target, 'Publish')?.textContent).toContain('2');
+			expect(button(target, 'Publish')?.getAttribute('aria-busy')).not.toBe('true');
+		});
+
+		it('asks once more, not once per event, while an answer is on its way', async () => {
+			await page.viewport(1280, 800);
+			const waiting: ((response: Response) => void)[] = [];
+			const asked = answer(() => new Promise((resolve) => waiting.push(resolve)));
+			const target = mountTarget();
+			await render(WorkspacePage, { target, props: { data: makeData({ liveUrl: null }) } });
+			await vi.waitFor(() => expect(projectFeeds.size).toBeGreaterThan(0));
+			const hear = (event: string) => projectFeeds.forEach((listener) => listener(event));
+			hear('issues.changed');
+			hear('memory.updated');
+			expect(asked.count).toBe(0);
+			for (let i = 0; i < 12; i += 1) hear('backend.changed');
+			expect(asked.count).toBe(1);
+			waiting[0](ok());
+			await vi.waitFor(() => expect(asked.count).toBe(2));
+			waiting[1](ok());
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(asked.count).toBe(2);
+		});
+	});
+
 	it('shows retry instead of Open it on a computer when the sandbox is cooling down on a phone and retries with retry=true', async () => {
 		await page.viewport(390, 844);
 		setupFetch();

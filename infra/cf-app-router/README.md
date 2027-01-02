@@ -7,7 +7,7 @@ Cloudflare Workers for Platforms dispatch router for user-published Nomi apps (`
 - **Subdomain routing:** Extracts `<slug>` from `<slug>.<APPS_BASE_DOMAIN>` (configured in Admin → Configuration → Domains → `apps_base_domain`, e.g. `nomiapp.web.id`) and dispatches to `env.DISPATCHER.get(slug)`.
 - **Custom domains:** Resolves `domain:<hostname>` in Workers KV (`APP_ROUTES`, `cacheTtl: 60`) to `{ slug }` and dispatches to the same User Worker. Pairs with Cloudflare for SaaS Custom Hostnames on the `APPS_BASE_DOMAIN` zone.
 - **Cloud Run apps:** `app:<slug>` in `APP_ROUTES` may hold `{ origin: "https://…run.app" }`. The request is then forwarded there instead of dispatched to a User Worker, with the visitor's host in `x-forwarded-host`. Nomi writes these entries on publish and removes them with the project. Deploy this router before making Cloud Run the active provider.
-- **Shared development previews:** `dev-<token>.<APPS_BASE_DOMAIN>` (and `dev-<token>-staging`) is forwarded to Nomi's API (`NOMI_API_ORIGIN`, `NOMI_STAGING_API_ORIGIN`), which shows the running sandbox or Nomi's own page when it's inactive. Nomi writes the key the router shows it to `previews` / `previews-staging` in `APP_ROUTES` when someone shares a preview, so Admin needs the Cloudflare account, token and routes KV.
+- **Shared development previews:** `dev-<token>.<APPS_BASE_DOMAIN>` (and `dev-<token>-staging`) is forwarded to Nomi's API (`NOMI_API_ORIGIN`, `NOMI_STAGING_API_ORIGIN`), which shows the running sandbox or Nomi's own page when it's inactive. The address the visitor opened goes along in `x-nomi-opened`, because a proxy in front of the API may rewrite `x-forwarded-host`. Nomi writes the key the router shows it to `previews` / `previews-staging` in `APP_ROUTES` when someone shares a preview, so Admin needs the Cloudflare account, token and routes KV.
 - **Apps still on Shipyard:** without a `DISPATCHER` binding, an address with no entry in `APP_ROUTES` goes on to wherever the zone's DNS points.
 - **Instant offline toggle:** Checks `app:<slug>` in `APP_ROUTES` (`{ offline: true }`, `cacheTtl: 60`) before dispatching so `Take offline` takes effect globally within 60 seconds without deleting the app's Worker, Prod Relay, or Postgres data.
 - **Sora static previews:** HTML decks and design previews stay on Shipyard VPS (`ShipyardStaticPublisher`) behind Cloudflare DNS orange-cloud CDN caching so they never accumulate per-revision Worker scripts.
@@ -30,7 +30,9 @@ Cloudflare Workers for Platforms dispatch router for user-published Nomi apps (`
    - Add Worker Routes pointing to `nomi-app-router`:
      - `*.nomiapp.web.id/*`
      - `*/*` (or enable Cloudflare for SaaS Fallback Origin `fallback.nomiapp.web.id` so verified custom hostnames route into `nomi-app-router`)
-4. **Deploy the router:**
+4. **Deploy the router.** Every production release does this (`.github/workflows/deploy-router.yml`) and
+   checks that it answers. Its token needs Workers Scripts, Workers Routes on the zone and Workers KV.
+   Production and staging share it. By hand:
    ```bash
    cd infra/cf-app-router
    npm test

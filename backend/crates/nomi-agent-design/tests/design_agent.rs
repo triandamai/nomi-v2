@@ -672,6 +672,33 @@ async fn sora_makes_an_image_keeps_it_for_the_chat_and_counts_what_it_cost(pool:
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn sora_can_have_a_product_without_its_background(pool: PgPool) {
+    const SQUARE_ON_GREEN: &str = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAIAAADRv8uKAAAAN0lEQVR42mNg+CUyMGjU4lGLRy2mk8UaGjpko1GLRy0etXjU4lGLRy0etZg6Fo82fUYtHoIWAwD92DtdXeEGTgAAAABJRU5ErkJggg==";
+    use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"output_image": {"mime_type": "image/png", "data": SQUARE_ON_GREEN}}))).mount(&server).await;
+    let sora = DesignAgent::new().with_images(vec![google(&server)]);
+    let wish = json!({"prompt": "A motorbike from the side", "aspect_ratio": "4:3", "cut_out": true});
+    let made = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", wish.clone()).await.unwrap();
+    let path = made.display_text.split_whitespace().find(|word| word.starts_with("_images/")).unwrap().trim_end_matches(['.', ',']).to_string();
+    assert!(path.ends_with(".webp"), "{path}");
+    assert_eq!(made.media[0].media_type, "image/jpeg", "Sora sees it on plain grey");
+    let file = nomi_agent_core::design_images::file_of(&path).unwrap();
+    let kept = nomi_storage::blob::attachment_store().get_bytes(&nomi_agent_core::design_images::key(session_id, file)).await.unwrap().unwrap();
+    assert!(kept.starts_with(b"RIFF"));
+    let sent: serde_json::Value = serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
+    assert!(sent["input"].as_str().unwrap().contains("#00FF00"), "{sent}");
+
+    let other = gemini().await;
+    let refused = DesignAgent::new().with_images(vec![google(&other)]).execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", wish).await.unwrap_err();
+    assert!(refused.contains("background"), "{refused}");
+    let paid: i64 = sqlx::query_scalar("SELECT count(*) FROM llm_usage WHERE user_id = $1").bind(user_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(paid, 1, "a cut-out that failed isn't counted");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: PgPool) {
     let server = gemini().await;
     let (session_id, user_id) = chat(&pool).await;

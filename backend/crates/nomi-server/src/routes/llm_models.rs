@@ -579,7 +579,7 @@ pub async fn get_user_models(
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load models"))?;
     // Switched-off models aren't offered.
     let models: Vec<_> = models.into_iter().filter(|m| m.enabled).collect();
-    let default_coding_model_id = models.iter().find(|m| m.is_coding_model).map(|m| m.id);
+    let default_coding_model_id = crate::bootstrap::model_for_job(&state.pool, claims.sub, llm_models::ModelRole::Coding).await.map(|m| m.id);
     let labels = connection_labels(&state).await?;
     let admin_models = models
         .into_iter()

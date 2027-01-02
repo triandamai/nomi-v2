@@ -296,6 +296,9 @@ pub(crate) fn database_name(db: manifest::Database) -> &'static str {
     }
 }
 
+/// The page stops waiting for the overview after 4 seconds, and needs it to offer Publish.
+const LIVE_STATUS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// `GET /api/projects/:id/deploy`
 pub async fn overview(
     State(state): State<AppState>,
@@ -318,10 +321,12 @@ pub async fn overview(
         .find(|p| p.environment == DEFAULT_ENV && p.status == "succeeded" && p.url.as_deref().map_or(false, |u| !crate::routes::showcase::is_relay_url(u)))
         .or_else(|| publishes.iter().find(|p| p.environment == DEFAULT_ENV && p.status == "succeeded" && p.url.is_some()))
         .and_then(|p| p.url.clone());
-    let live = router
-        .for_target(&target)
-        .live_status(&ctx, &target, DEFAULT_ENV, publish_url.as_deref())
-        .await;
+    let target_host = router.for_target(&target);
+    let asked = target_host.live_status(&ctx, &target, DEFAULT_ENV, publish_url.as_deref());
+    let live = tokio::time::timeout(LIVE_STATUS_WITHIN, asked).await.unwrap_or_else(|_| {
+        tracing::warn!(%project_id, "the app's host was too slow to say how it's doing; the overview goes out without that");
+        None
+    });
     let is_external = crate::deploy_interactor::nomi_deploys(&target.deploy_provider);
     let live_url = if is_external {
         None

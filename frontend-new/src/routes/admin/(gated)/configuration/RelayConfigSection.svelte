@@ -154,7 +154,7 @@
 		{/if}
 
 		{#if status}
-			<div class="flex flex-col gap-3 border-t border-border pt-4">
+			<div role="region" aria-label={m.admin_cfg_relay_dev_title()} class="flex flex-col gap-3 border-t border-border pt-4">
 				<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3 sm:flex-row sm:items-start sm:justify-between">
 					<div class="flex min-w-0 flex-1 flex-col gap-1">
 						<div class="flex flex-wrap items-center gap-2">
@@ -166,23 +166,23 @@
 						{#if status.state === 'ready' || status.state === 'creating' || status.state === 'failed'}
 							<dl class="mt-2 grid gap-x-6 gap-y-1 text-caption sm:grid-cols-2">
 								{#if status.url}
-									<div>
+									<div class="min-w-0">
 										<dt class="text-text-3">{m.admin_cfg_relay_dev_url_label()}</dt>
-										<dd class="truncate font-mono text-text">{status.url}</dd>
+										<dd class="truncate font-mono text-text" title={status.url}>{status.url}</dd>
 									</div>
 								{/if}
-								<div>
+								<div class="min-w-0">
 									<dt class="text-text-3">{m.admin_cfg_relay_dev_app_label()}</dt>
-									<dd class="font-mono text-text">{status.shipyard_org}/{status.shipyard_app}</dd>
+									<dd class="truncate font-mono text-text">{status.shipyard_org}/{status.shipyard_app}</dd>
 								</div>
 								{#if status.version}
-									<div>
+									<div class="min-w-0">
 										<dt class="text-text-3">{m.admin_cfg_relay_dev_version_label()}</dt>
-										<dd class="font-mono text-text">{status.version}</dd>
+										<dd class="truncate font-mono text-text">{status.version}</dd>
 									</div>
 								{/if}
 								{#if status.step}
-									<div>
+									<div class="min-w-0">
 										<dt class="text-text-3">{m.admin_cfg_relay_dev_step_label()}</dt>
 										<dd class="text-text">{status.step}</dd>
 									</div>

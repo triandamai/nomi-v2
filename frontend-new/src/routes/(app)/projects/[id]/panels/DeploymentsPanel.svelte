@@ -29,6 +29,7 @@
 		nextNumber: number;
 		role?: string | null;
 		loading?: boolean;
+		unreachable?: boolean;
 		error?: string | null;
 		running?: RunningPublish | null;
 		cancelling?: boolean;
@@ -51,6 +52,7 @@
 		nextNumber,
 		role = 'admin',
 		loading = false,
+		unreachable = false,
 		error = null,
 		running = null,
 		cancelling = false,
@@ -114,6 +116,15 @@
 		/>
 	{:else if loading}
 		<OpsPanel kind="deployments" state="loading" />
+	{:else if unreachable}
+		<OpsPanel
+			kind="deployments"
+			state="error"
+			errorTitle={m.deploy_load_failed_title()}
+			errorDetail={m.deploy_load_failed_body()}
+			retryLabel={m.action_retry()}
+			onRetry={onRetry}
+		/>
 	{:else if error}
 		<OpsPanel
 			kind="deployments"

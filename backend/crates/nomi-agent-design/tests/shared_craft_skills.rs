@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use nomi_craft_skills::named_style::Style;
 use nomi_agent_core::design_directions::{Colour, Direction, Typography};
 use nomi_agent_core::design_system::{self, SAVE_DESIGN_SYSTEM_TOOL_NAME};
 use nomi_agent_core::session_feedback::{self, SAVE_DESIGN_FEEDBACK_TOOL_NAME};
@@ -51,10 +52,9 @@ fn sample_direction() -> Direction {
     }
 }
 
-#[test]
-fn sora_static_drawing_gets_six_core_skills_and_landing_gets_product_showcase() {
+fn landing_drawn_in(style: Option<Style>) -> String {
     let directions = [sample_direction()];
-    let landing = drawing_briefs(DirectionsJob {
+    drawing_briefs(DirectionsJob {
         session_id: Uuid::nil(),
         user_id: Uuid::nil(),
         directions: &directions,
@@ -65,15 +65,28 @@ fn sora_static_drawing_gets_six_core_skills_and_landing_gets_product_showcase() 
         inline_pens: &[],
         moodboards: &[],
         rag_memory: None,
+        style,
         live: None,
     })
-    .remove(0);
+    .remove(0)
+    .system
+}
+
+#[test]
+fn sora_draws_in_the_style_they_named() {
+    assert!(landing_drawn_in(Some(Style::Minimalist)).contains("# Minimalist and Clean"));
+    assert!(!landing_drawn_in(None).contains("# Minimalist and Clean"));
+}
+
+#[test]
+fn sora_static_drawing_gets_six_core_skills_and_landing_gets_product_showcase() {
+    let landing = landing_drawn_in(None);
 
     for heading in ["# Layout", "# Typography", "# Colors", "# UI Surfaces & Icons", "# Art Direction & Visual Restraint", "# Design System Standard", "# Writing", "# Accessibility", "# Product Showcase"] {
-        assert!(landing.system.contains(heading), "landing missing {heading}");
+        assert!(landing.contains(heading), "landing missing {heading}");
     }
-    assert!(!landing.system.contains("# Motion"), "static .pen skips motion");
-    assert!(!landing.system.contains("# Build from Approved Design"));
+    assert!(!landing.contains("# Motion"), "static .pen skips motion");
+    assert!(!landing.contains("# Build from Approved Design"));
 }
 
 #[test]

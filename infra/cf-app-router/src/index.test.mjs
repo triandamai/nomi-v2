@@ -65,6 +65,7 @@ describe('cf-app-router fetch handler', () => {
 		assert.equal(res.status, 200);
 		const body = await res.json();
 		assert.deepEqual(body, { status: 'ok', base_domain: 'nomiapp.wb.id' });
+		assert.equal(res.headers.get('x-nomi-router-previews'), '1');
 	});
 
 	it('dispatches <slug>.<base_domain> requests to the matching User Worker', async () => {
@@ -191,7 +192,13 @@ describe('cf-app-router fetch handler', () => {
 			assert.equal(seen[0].redirect, 'manual');
 			assert.equal(seen[0].headers.get('x-forwarded-host'), `dev-${token}.nomiapp.web.id`);
 			assert.equal(seen[0].headers.get('x-nomi-router'), 'live-key');
+			assert.equal(seen[0].headers.get('x-nomi-opened'), `dev-${token}.nomiapp.web.id`);
 			assert.equal(seen[0].headers.get('x-forwarded-for'), '203.0.113.7');
+		});
+
+		it('says the address in a header of its own, which a proxy on the way leaves alone', async () => {
+			const { seen } = await open(`dev-${token}.nomiapp.web.id`, { headers: { 'x-nomi-opened': 'guess.example' } });
+			assert.equal(seen[0].headers.get('x-nomi-opened'), `dev-${token}.nomiapp.web.id`);
 		});
 
 		it('sends staging links to staging', async () => {

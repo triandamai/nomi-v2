@@ -1039,6 +1039,7 @@ mod tests {
             sandbox_size: None,
             all_models: true,
             model_ids: vec![],
+            chat_model_id: None,
             plan_name: "Pro".into(),
         };
         assert_eq!(

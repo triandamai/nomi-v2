@@ -55,6 +55,7 @@ fn a_design_is_drawn_and_looked_at_without_design_rules() {
         inline_pens: &[],
         moodboards: &[],
         rag_memory: None,
+        style: None,
         live: None,
     };
     let brief = drawing_briefs(job).remove(0);

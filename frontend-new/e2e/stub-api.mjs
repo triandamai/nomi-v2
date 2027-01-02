@@ -67,6 +67,7 @@ const PROJECT_SLUG_ALIASES = new Map([
 
 let buildProjectOrgId = BUILD_ORG_ID;
 let createdSeq = 1;
+let stubPlanModels = null;
 const stubPreferences = {
 	theme: 'system',
 	language: 'en',
@@ -1262,6 +1263,7 @@ const server = createServer((req, res) => {
 						'nomi:admin:waitlist:[view,write,manage]',
 						'nomi:admin:observability:[view]',
 						'nomi:admin:projects:[view]',
+						'nomi:admin:plans:[view,write,manage]',
 						'nomi:admin:models:[view,write,manage]',
 						'nomi:admin:configuration:[view,write,manage]',
 					],
@@ -1390,6 +1392,30 @@ const server = createServer((req, res) => {
 			if (empty) return sendJson(res, 200, { ...set, state: 'not_provisioned', url: null, version: null, step: null, projects: 0 });
 			return sendJson(res, 200, { ...set, state: 'ready', url: 'https://nomi-relay-4f2kq7x9ya-et.a.run.app', version: '0.1.6', step: null, projects: 14 });
 		}
+		if (at.startsWith('/hosting/google')) {
+			if (authHeader === 'Bearer e2e-admin-error') return sendJson(res, 500, { error: 'down' });
+			const set = {
+				google_configured: true, cloudflare_configured: true, relay_images_configured: true, needs_registry_key: empty, database_configured: true,
+				project: 'nomi-prod', region: 'asia-southeast2',
+				allow_command: 'gcloud services enable run.googleapis.com cloudbuild.googleapis.com --project=nomi-prod && for R in run.admin storage.admin; do gcloud projects add-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
+				revoke_command: 'for R in storage.admin; do gcloud projects remove-iam-policy-binding nomi-prod --member=serviceAccount:deployer@nomi-prod.iam.gserviceaccount.com --role=roles/$R; done && echo Done',
+				step: null, error: null, updated_at: null,
+			};
+			if (req.method === 'POST') return sendJson(res, 202, { ...set, needs_registry_key: false, state: 'running', step: 'relay' });
+			return sendJson(res, 200, { ...set, state: empty ? 'not_started' : 'ready' });
+		}
+		if (at === '/hosting/test') {
+			const checks = [
+				{ part: 'run', ok: true, message: "Connected to Cloud Run in 'nomi-prod', asia-southeast2." },
+				{ part: 'build', ok: empty ? false : true, message: empty ? 'Shipyard builds first. Choose Google Cloud Build as the primary runner in App build runner.' : 'Google Cloud Build builds every app.' },
+				{ part: 'registry', ok: true, message: 'The image registry is set. Whether Google can copy from it shows at the first publish.' },
+				{ part: 'database', ok: true, message: 'The database server answers and can make databases.' },
+				{ part: 'relay', ok: !empty, message: empty ? "It isn't set up. Open Relay and press Provision under Shared production Relay." : 'Relay 0.1.6 is ready.' },
+				{ part: 'address', ok: true, message: "The router answers at *.nomiapp.web.id and knows Nomi's routes." },
+			];
+			return sendJson(res, 200, { success: !empty, message: empty ? "2 parts aren't ready yet." : 'Everything a publish to Google needs is ready.', checks });
+		}
+		if (at === '/sumopod' && req.method === 'PUT') return sendJson(res, 200, { name: 'sumopod', fields: [] });
 		if (at === '/relay/dev') return sendJson(res, 200, { shipyard_configured: true, images_configured: true, can_provision: true, state: 'ready', url: 'https://nomi-dev-relay.shipyard.test', version: '0.1.5', shipyard_org: 'nomi-platform', shipyard_app: 'nomi-dev-relay', step: null, error: null, updated_at: null });
 		if (at === '/build_runner/shipyard') return sendJson(res, 200, { configured: true, shipyard_available: true, url: 'https://nomi-build-runner.shipyard.test' });
 		const one = (name, kind = 'text', value = null, choices = undefined) => ({ name, env: name.toUpperCase(), kind, value: kind === 'secret' ? null : value, set: value !== null, source: value === null ? 'none' : 'saved', choices });
@@ -1397,6 +1423,7 @@ const server = createServer((req, res) => {
 		return sendJson(res, 200, {
 			can_manage: true,
 			sections: [
+				{ name: 'sumopod', fields: [one('dev_transaction_pooler_url', 'secret', 'kept'), one('dev_direct_url', 'secret', 'kept'), one('prod_transaction_pooler_url', 'secret'), one('prod_direct_url', 'secret')] },
 				{ name: 'relay', fields: [one('relay_image', 'text', 'docker.io/nomi/relay'), one('functions_image', 'text', 'docker.io/nomi/relay-functions'), one('version', 'text', '0.1.6')] },
 				{ name: 'build_runner', fields: [one('primary', 'choice', 'boat', ['boat', 'fly', 'shipyard', 'cloud_build']), toggle('boat_enabled', 'on'), toggle('fly_enabled', 'off'), toggle('shipyard_enabled', 'on'), toggle('cloud_build_enabled', null), one('timeout_secs', 'number'), one('cloud_build_bucket', 'text', 'nomi-builds'), one('cloud_build_region')] },
 				{ name: 'hosting', fields: [one('provider', 'choice', 'cloud_run', ['shipyard', 'cloudflare', 'fly', 'cloud_run']), one('gcp_service_account_key', 'secret', 'kept'), one('gcp_region', 'text', 'asia-southeast2'), one('gcp_image_repository', 'text', 'asia-southeast2-docker.pkg.dev/nomi/apps'), one('gcp_sql_admin_url', 'secret', 'kept'), one('gcp_sql_private_host', 'text', '10.20.0.3'), one('gcp_vpc_network')] },
@@ -1465,6 +1492,18 @@ const server = createServer((req, res) => {
 		}
 		return sendJson(res, 200, { id, email: 'sari@kopikita.id', created_at: '2026-06-01T08:00:00Z', is_platform_admin: false, display_name: 'Sari', username: 'sari', plan_name: 'Starter', custom_quota: false, monthly_tokens: 1_000_000, tokens_used: 120_000, tokens_all_time: 500_000, project_count: 2, permissions: [], memberships: [] });
 	}
+	if (isAdminToken && req.url?.startsWith('/api/admin/plans')) {
+		const plan = (id, name, over) => ({ id, slug: id, name, description: '', monthly_tokens: 5_000_000, price_label: '', price_idr: null, features: ['5M tokens'], card_tone: 'glow', promo_label: null, promo_price_label: null, promo_price_idr: null, promo_ends_at: null, is_default: false, is_active: true, sort_order: 0, monthly_pictures: 10, max_projects: null, max_orgs: null, max_org_members: null, max_custom_crew: null, max_storage_mb: null, custom_domain: true, sandbox_size: null, all_models: true, model_ids: [], models: { chat: null, files: null, coding: null, design: null, design_pictures: null, make_pictures: null }, subscribers: 3, ...over });
+		if (req.method === 'PUT') {
+			let sent = '';
+			req.on('data', (chunk) => (sent += chunk));
+			return req.on('end', () => {
+				stubPlanModels = JSON.parse(sent).models;
+				sendJson(res, 200, plan('pro', 'Pro', { models: stubPlanModels }));
+			});
+		}
+		return sendJson(res, 200, [plan('free', 'Free', { is_default: true }), plan('pro', 'Pro', stubPlanModels ? { models: stubPlanModels } : {})]);
+	}
 	if (isAdminToken && req.url?.startsWith('/api/admin/settings/llm/models')) {
 		if (req.method === 'DELETE') return res.writeHead(204).end();
 		const model = (id, label, model_id, over) => ({ id, label, provider: 'openai', model_id, base_url: null, is_default: false, api_key_masked: '', connection_id: 'conn-openai', connection_label: 'OpenAI', input_usd_per_mtok: 0.3, output_usd_per_mtok: 2.5, cached_input_usd_per_mtok: null, is_files_model: false, is_coding_model: false, is_design_model: false, is_design_pictures_model: false, media_inputs: null, media_support: ['image'], enabled: true, ...over });
@@ -1491,6 +1530,10 @@ const server = createServer((req, res) => {
 		const why = 'sandbox: unpacking the archive failed: mkdir: Permission denied';
 		const turn = (id, rest) => ({ id: `7f3c21aa-0000-4000-8000-00000000000${id}`, lane: 'build', project_id: about.project_id, project_name: about.project_name, person_email: about.owner_email, crew: ['coding'], status: 'completed', attempts: 1, waited_seconds: 1, ran_seconds: 95, error: null, problems: [], created_at: `2026-12-29T07:3${id}:00Z`, ...rest });
 		const LOGS = {
+			'sandboxes/projects': [
+				{ ...about, provider: 'fly', state: 'running', changed_at: '2026-12-29T07:36:00Z', entries: 3, problems: 2 },
+				{ ...other, provider: 'fly', state: 'creating', changed_at: '2026-12-29T07:31:00Z', entries: 1, problems: 0 },
+			],
 			sandboxes: [
 				{ id: 4, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'running', attempts: 0, error: null, created_at: '2026-12-29T07:36:00Z' },
 				{ id: 3, ...about, provider: 'fly', sandbox_id: 'nomi-project-817769b6-0', from_state: 'starting', state: 'error', attempts: 0, error: why, created_at: '2026-12-29T07:35:00Z' },
@@ -1514,8 +1557,8 @@ const server = createServer((req, res) => {
 			],
 		};
 		const q = asked.searchParams.get('q')?.toLowerCase();
-		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (entry.problems ?? []).some((each) => each.kind !== 'retried');
-		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.split('/').pop()] ?? []);
+		const wrong = (entry) => Boolean(entry.error) || ['failed', 'timed_out'].includes(entry.status) || (Array.isArray(entry.problems) ? entry.problems.some((each) => each.kind !== 'retried') : entry.problems > 0);
+		const all = authHeader === 'Bearer e2e-admin-empty' ? [] : (LOGS[asked.pathname.slice('/api/admin/logs/'.length)] ?? []);
 		const project = asked.searchParams.get('project');
 		const entries = all.filter((entry) => (!q || `${entry.project_name} ${entry.owner_email ?? entry.person_email}`.toLowerCase().includes(q)) && (!project || entry.project_id === project) && (asked.searchParams.get('problems') !== 'true' || wrong(entry)));
 		const page = Number(asked.searchParams.get('page') ?? '1');

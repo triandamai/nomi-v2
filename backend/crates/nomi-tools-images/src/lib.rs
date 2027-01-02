@@ -24,6 +24,8 @@ pub const ENV_BASE_URL: &str = "GEMINI_BASE_URL";
 pub const GOOGLE_MODEL: &str = "gemini-nano-banana-2.1";
 pub const MUSE: &str = "meta/muse-image-2";
 pub const NANO_BANANA: &str = "google/gemini-nano-banana-2.1";
+/// What an admin can choose from, with the names they see.
+pub const OFFERED_MODELS: [(&str, &str); 2] = [(MUSE, "Muse Image 2"), (NANO_BANANA, "Nano Banana 2.1")];
 pub const DEFAULT_MODEL: &str = MUSE;
 pub const OPENROUTER_SECRET_NAME: &str = "openrouter_api_key";
 /// The sizes asked for; 1K is about 1024 px on the long side.
@@ -90,6 +92,17 @@ pub async fn ready_makers(conn: &mut PgConnection) -> Vec<Maker> {
     makers(&settings, &secrets, server_key)
 }
 
+/// `makers` with `model` first, when a plan has one of its own and there's a key for it.
+pub async fn with_first(conn: &mut PgConnection, makers: Vec<Maker>, model: Option<&str>) -> Vec<Maker> {
+    let Some(model) = model.filter(|model| makers.first().is_some_and(|maker| maker.model != *model)) else { return makers };
+    let (settings, secrets) = settings(conn).await;
+    let found = maker::makers(&ImageSettings { model: model.to_string(), ..settings }, &secrets, server_key);
+    match found.into_iter().next().filter(|maker| maker.model == model) {
+        Some(first) => std::iter::once(first).chain(makers.into_iter().filter(|maker| maker.model != model)).collect(),
+        None => makers,
+    }
+}
+
 pub async fn is_ready(conn: &mut PgConnection) -> bool {
     !ready_makers(conn).await.is_empty()
 }
@@ -98,6 +111,11 @@ pub async fn is_ready(conn: &mut PgConnection) -> bool {
 pub fn aspect_ratio(asked: Option<&str>) -> &'static str {
     let asked = asked.map(str::trim).unwrap_or_default();
     ASPECT_RATIOS.iter().find(|r| **r == asked).copied().unwrap_or("1:1")
+}
+
+pub fn sides_of(shape: &str) -> (u32, u32) {
+    let side = |words: &str| words.parse::<u32>().ok().filter(|side| *side > 0);
+    shape.split_once(':').and_then(|(across, down)| Some((side(across)?, side(down)?))).unwrap_or((1, 1))
 }
 
 /// Maps requested `format` (`"jpeg"` | `"png"`) to its MIME type, defaulting to `image/jpeg`.
@@ -349,6 +367,7 @@ mod tests {
         assert_eq!(aspect_ratio(Some("16:9")), "16:9");
         assert_eq!(aspect_ratio(Some("7:3")), "1:1", "an unknown shape falls back to a square");
         assert_eq!(aspect_ratio(None), "1:1");
+        assert_eq!((sides_of("16:9"), sides_of("4:5"), sides_of("0:3"), sides_of("wide")), ((16, 9), (4, 5), (1, 1), (1, 1)));
         let odd: ImageSettings = serde_json::from_value(json!({"model": "  ", "image_size": "9K"})).unwrap();
         let odd = odd.clamped();
         assert_eq!((odd.model.as_str(), odd.image_size.as_str()), (DEFAULT_MODEL, "1K"));

@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use support::App;
 use uuid::Uuid;
 
-const LOGS: [&str; 4] = ["/api/admin/logs/sandboxes", "/api/admin/logs/turns", "/api/admin/logs/builds", "/api/admin/logs/deployments"];
+const LOGS: [&str; 5] = ["/api/admin/logs/sandboxes/projects", "/api/admin/logs/sandboxes", "/api/admin/logs/turns", "/api/admin/logs/builds", "/api/admin/logs/deployments"];
 
 async fn two_projects(app: &App) -> (support::Person, Uuid, Uuid, Uuid) {
     let admin = app.admin("admin@logs.test").await;
@@ -83,6 +83,15 @@ async fn a_sandbox_that_gave_up_keeps_every_reason(pool: PgPool) {
     assert_eq!((all[0]["project_name"].as_str(), all[0]["provider"].as_str()), (Some("roti-pagi"), Some("fly")));
 
     assert_eq!(entries(&app, "/api/admin/logs/sandboxes?problems=true", &admin).await.len(), 3, "only what went wrong");
+
+    sandbox_store::set_state(&mut conn, cafe, State::Starting, None).await.unwrap();
+    let projects = entries(&app, "/api/admin/logs/sandboxes/projects", &admin).await;
+    let said: Vec<_> = projects.iter().map(|p| (p["project_name"].as_str().unwrap(), p["state"].as_str().unwrap(), p["entries"].as_i64().unwrap(), p["problems"].as_i64().unwrap())).collect();
+    assert_eq!(said, [("warung-kopi", "starting", 1, 0), ("roti-pagi", "running", 5, 3)], "each project once, the latest first");
+    assert_eq!(projects[1]["owner_email"], "budi@logs.test");
+    let wrong = entries(&app, "/api/admin/logs/sandboxes/projects?problems=true", &admin).await;
+    assert_eq!((wrong.len(), &wrong[0]["project_id"]), (1, &json!(bakery)));
+    assert_eq!(entries(&app, &format!("/api/admin/logs/sandboxes?project={cafe}"), &admin).await.len(), 1);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

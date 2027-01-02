@@ -10,7 +10,7 @@ const SEARCH: &str = "search_refs";
 const OPEN: &str = "open_ref";
 const SEARCHES_FIRST: usize = 3;
 const MOST_PER_DIRECTION: usize = 6;
-const USEFUL_NOTES: &[&str] = &["Type: ", "Style: ", "Way to build: ", "Character: ", "Take: ", "Skip: ", "Colours: "];
+const USEFUL_NOTES: &[&str] = &["Type: ", "Style: ", "Detail: ", "Way to build: ", "Character: ", "Take: ", "Skip: ", "Colours: "];
 
 pub type Seen = HashMap<String, String>;
 

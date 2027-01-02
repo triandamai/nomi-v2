@@ -2,7 +2,7 @@
   "version": 1,
   "storyId": "BUILD-07",
   "route": "/(app)/projects/[id]",
-  "capturedAt": "2026-12-29T14:41:00.633Z",
+  "capturedAt": "2027-01-01T19:07:31.514Z",
   "sections": [
     {
       "id": "build-07-main",
@@ -11,7 +11,9 @@
         "build-07-publish",
         "build-07-deployments",
         "build-07-preparing",
-        "build-07-preparing-mobile"
+        "build-07-preparing-mobile",
+        "build-07-unreachable",
+        "build-07-loading-mobile"
       ]
     }
   ],
@@ -83,6 +85,40 @@
         "dark": "docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-dark.webp",
         "light": "docs/ux/flows/captures/BUILD-07/publish-preparing-mobile-light.webp"
       }
+    },
+    {
+      "id": "build-07-unreachable",
+      "name": "5 · Deployments couldn’t load",
+      "x": 0,
+      "y": 1880,
+      "width": 1280,
+      "height": 800,
+      "state": "error",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Nomi keeps trying by itself, and Retry asks at once.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/deployments-unreachable-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/deployments-unreachable-light.webp"
+      }
+    },
+    {
+      "id": "build-07-loading-mobile",
+      "name": "6 · Checking on a phone",
+      "x": 1420,
+      "y": 1880,
+      "width": 390,
+      "height": 844,
+      "state": "loading",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "caption": "Publish is there from the start, and turns on once its state is known.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/BUILD-07/publish-loading-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/BUILD-07/publish-loading-mobile-light.webp"
+      }
     }
   ],
   "edges": [
@@ -103,6 +139,15 @@
       "toSide": "top",
       "label": "Publish",
       "kind": "happy"
+    },
+    {
+      "id": "build-07-e3",
+      "fromFrameId": "build-07-preparing",
+      "toFrameId": "build-07-unreachable",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Can’t be read",
+      "kind": "branch"
     }
   ]
 }

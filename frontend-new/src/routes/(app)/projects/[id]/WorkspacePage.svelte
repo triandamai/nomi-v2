@@ -142,7 +142,8 @@
 	type MobileScreen = 'code' | 'file' | 'terminal' | 'log' | 'design';
 
 	type Props = {
-		data: Omit<WorkspaceData, 'extras' | 'modelsReady'> & {
+		data: Omit<WorkspaceData, 'extras' | 'modelsReady' | 'deployReady'> & {
+			deployReady?: WorkspaceData['deployReady'];
 			extras?: Promise<WorkspaceExtras>;
 			modelsReady?: WorkspaceData['modelsReady'];
 		};
@@ -727,16 +728,7 @@
 		...(data.database
 			? [{ id: 'database' as ToolSheet, label: toolNames.database, icon: Database, count: 0 }]
 			: []),
-		...(ws.deploy
-			? [
-					{
-						id: 'deployments' as ToolSheet,
-						label: toolNames.deployments,
-						icon: History,
-						count: ws.rows.length,
-					},
-				]
-			: []),
+		{ id: 'deployments' as ToolSheet, label: toolNames.deployments, icon: History, count: ws.rows.length },
 		{ id: 'issues' as ToolSheet, label: toolNames.issues, icon: SquareKanban, count: 0 },
 		...(ws.secrets
 			? [
@@ -986,12 +978,14 @@
 			: '',
 	);
 	const mobilePill = $derived<PhonePill>(
-		publishPill(ws.button, ws.role, Boolean(ws.mine), {
-			onpublish: () => (ws.confirming = true),
-			onask: () => void ws.askPublish(),
-			onopen: () => (ws.mineOpen = true),
-			asking: ws.asking,
-		}),
+		ws.deploy
+			? publishPill(ws.button, ws.role, Boolean(ws.mine), {
+					onpublish: () => (ws.confirming = true),
+					onask: () => void ws.askPublish(),
+					onopen: () => (ws.mineOpen = true),
+					asking: ws.asking,
+				})
+			: { kind: 'loading' },
 	);
 	const mobileToastEntries = $derived<ToastEntry[]>(
 		toasts.items.map((item) => ({
@@ -1755,6 +1749,11 @@
 								<span class="ws-m-pub-lbl">{m.ws_publish()}</span>
 								<span class="ws-m-pub-num">{mobilePill.count}</span>
 							</button>
+						{:else if mobilePill.kind === 'loading'}
+							<button type="button" class="ws-m-pill" aria-busy="true" aria-disabled="true">
+								<span>{m.ws_publish()}</span>
+								<span class="ws-spin" aria-hidden="true"></span>
+							</button>
 						{:else if mobilePill.kind === 'publishing'}
 							<button
 								type="button"
@@ -2178,13 +2177,11 @@
 										<span>{m.workspace_database()}</span>
 									</button>
 								{/if}
-								{#if ws.deploy}
-									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('deployments')}>
-										<Icon icon={History} size={16} />
-										<span>{m.workspace_deployments()}</span>
-										{#if ws.rows.length}<span class="ws-m-tile-pill">{ws.rows.length}</span>{/if}
-									</button>
-								{/if}
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('deployments')}>
+									<Icon icon={History} size={16} />
+									<span>{m.workspace_deployments()}</span>
+									{#if ws.rows.length}<span class="ws-m-tile-pill">{ws.rows.length}</span>{/if}
+								</button>
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('issues')}>
 									<Icon icon={SquareKanban} size={16} />
 									<span>{m.workspace_issues()}</span>
@@ -2252,7 +2249,9 @@
 			open={mobileSheet === 'deployments'}
 			plain
 			title={m.workspace_deployments()}
-			subtitle={ws.rows.length === 1
+			subtitle={!ws.deploy
+				? undefined
+				: ws.rows.length === 1
 				? m.deploy_count_one({ name: ws.project.name })
 				: m.deploy_count({ name: ws.project.name, count: ws.rows.length })}
 			onclose={() => closeMobileSheet('deployments')}
@@ -2260,7 +2259,9 @@
 			<LazyPanel name="deployments">
 				{#snippet children(DeploymentsPanel)}
 					<DeploymentsPanel
-						available={Boolean(ws.deploy?.available)}
+						available={ws.deploy?.available ?? true}
+						loading={!ws.deploy && !ws.deployFailed}
+						unreachable={ws.deployFailed}
 						liveUrl={ws.liveUrl}
 						shownUrl={ws.shownUrl}
 						rows={ws.rows}
@@ -2284,7 +2285,7 @@
 							shutMobileSheet();
 							mobileScreen = 'log';
 						}}
-						onRetry={() => void ws.refresh()}
+						onRetry={ws.retryDeploy}
 					/>
 				{/snippet}
 			</LazyPanel>
@@ -3683,7 +3684,7 @@
 							{/if}
 						</div>
 
-						{#if ws.deploy && !ws.projectRenaming}
+						{#if !ws.projectRenaming}
 							<div class="ws-topbar-actions">
 								{#if !isSinglePaneTablet}
 									<button
@@ -3778,7 +3779,12 @@
 								{/if}
 							{/snippet}
 							{#snippet publishAction()}
-								{#if ws.role === 'viewer'}
+								{#if !ws.deploy}
+									<Button variant="secondary" size="sm" loading>
+										<Icon icon={Rocket} size={13} />
+										<span>{m.ws_publish()}</span>
+									</Button>
+								{:else if ws.role === 'viewer'}
 									{#if ws.button.state === 'publishing'}
 										<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
 									{:else if ws.button.state === 'idle'}
@@ -3927,11 +3933,13 @@
 									</div>
 
 									<div class="ws-inline-body" data-fills={FILLS_THE_PAGE.has(ws.sheet) ? '' : undefined}>
-										{#if ws.sheet === 'deployments' && ws.deploy}
+										{#if ws.sheet === 'deployments'}
 											<LazyPanel name="deployments">
 												{#snippet children(DeploymentsPanel)}
 													<DeploymentsPanel
-														available={Boolean(ws.deploy?.available)}
+														available={ws.deploy?.available ?? true}
+						loading={!ws.deploy && !ws.deployFailed}
+						unreachable={ws.deployFailed}
 														liveUrl={ws.liveUrl}
 														shownUrl={ws.shownUrl}
 														rows={ws.rows}
@@ -3945,7 +3953,7 @@
 														onStopPublish={(id) => void ws.cancelPublish(id)}
 														onRollback={(id) => void ws.rollBack(id)}
 														onFixFailure={fixPublishFailure}
-														onRetry={() => void ws.refresh()}
+														onRetry={ws.retryDeploy}
 													/>
 												{/snippet}
 											</LazyPanel>

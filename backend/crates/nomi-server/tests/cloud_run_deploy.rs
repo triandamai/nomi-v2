@@ -48,6 +48,32 @@ struct Cloud {
     log_filters: Vec<String>,
     /// What the Relay at Google was asked: method, path after `/control`, body.
     relay: Vec<(String, String, Value)>,
+    /// What setting Google up made: where it was asked, and the body.
+    made: Vec<(String, Value)>,
+}
+
+/// The parts of Google that only setting it up talks to.
+fn setup_answer(cloud: &mut Cloud, verb: &str, path: &str, body: &Value) -> Option<ResponseTemplate> {
+    let ok = |body: Value| Some(ResponseTemplate::new(200).set_body_json(body));
+    let missing = || Some(ResponseTemplate::new(404).set_body_json(json!({ "error": { "message": "not found" } })));
+    let made = |cloud: &Cloud, at: &str| cloud.made.iter().any(|(path, _)| path == at);
+    if path.contains("/operations/") {
+        return ok(json!({ "name": "done", "done": true, "status": "DONE", "response": {} }));
+    }
+    let known = ["/storage/v1/b", "/repositories"];
+    if !known.iter().any(|part| path.contains(part)) {
+        return None;
+    }
+    if verb != "GET" {
+        cloud.made.push((path.to_string(), body.clone()));
+    }
+    match (verb, path) {
+        ("GET", path) if path.ends_with("/iam") => ok(json!({ "etag": "e1", "bindings": [{ "role": "roles/storage.legacyBucketOwner", "members": ["projectOwner:nomi-prod"] }] })),
+        ("GET", path) if path.starts_with("/storage/v1/b/") => if made(cloud, "/storage/v1/b") { ok(json!({ "projectNumber": "4242" })) } else { missing() },
+        ("POST", "/storage/v1/b") => ok(json!({ "projectNumber": "4242" })),
+        ("GET", _) => missing(),
+        _ => ok(json!({ "name": "projects/nomi-prod/locations/l/operations/1" })),
+    }
 }
 
 #[derive(Clone)]
@@ -66,6 +92,9 @@ impl Respond for Google {
         }
         if cloud.down {
             return ResponseTemplate::new(503).set_body_json(json!({ "error": { "message": "unavailable" } }));
+        }
+        if let Some(answer) = setup_answer(&mut cloud, &verb, &path, &body) {
+            return answer;
         }
         if path == "/v2/entries:list" {
             cloud.log_filters.push(body["filter"].as_str().unwrap().to_string());
@@ -156,6 +185,13 @@ impl Respond for Google {
                 ok(json!({ "name": "operations/1", "done": true, "response": {} }))
             }
             _ => {
+                // Google takes a name once, whether it's a value or a secret.
+                for container in body["template"]["containers"].as_array().into_iter().flatten() {
+                    let names: Vec<&str> = container["env"].as_array().into_iter().flatten().filter_map(|e| e["name"].as_str()).collect();
+                    if let Some(twice) = names.iter().enumerate().find_map(|(i, name)| names[..i].contains(name).then_some(name)) {
+                        return ResponseTemplate::new(400).set_body_json(json!({ "error": { "code": 400, "message": format!("template.containers[0].env: Secret environment variable overlaps non secret environment variable: {twice}") } }));
+                    }
+                }
                 cloud.patches.push((service.clone(), body.clone()));
                 if body.get("template").is_some() && cloud.refuses_to_start {
                     let why = "Revision is not ready. Logs: https://console.cloud.google.com/logs?project=nomi-prod";
@@ -260,6 +296,11 @@ impl World {
         .await
         .unwrap();
         Self { router, state, pool, token, user, cloud, cloudflare, _servers: (google, builder, registry) }
+    }
+
+    fn with_shipyard(&mut self, url: &str) {
+        self.state.shipyard = Some(nomi_shipyard::ShipyardConfig { base_url: url.into(), key: "k".into(), reveal_key: None, webhook_secret: None });
+        self.router = build_router(self.state.clone());
     }
 
     async fn call(&self, verb: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -565,6 +606,7 @@ const PRODUCTION_RELAY: &str = "/api/admin/configuration/relay/production";
 
 #[sqlx::test(migrations = "../../migrations")]
 async fn published_projects_share_one_relay_at_google(pool: PgPool) {
+    let _turn = relay_turn().await;
     let world = World::new(pool.clone()).await;
     let (status, view) = world.call("GET", PRODUCTION_RELAY, None).await;
     assert_eq!((status, &view["state"], &view["can_provision"]), (StatusCode::OK, &json!("not_provisioned"), &json!(false)), "{view}");
@@ -652,11 +694,300 @@ async fn published_projects_share_one_relay_at_google(pool: PgPool) {
     world.call("POST", &format!("/api/projects/{elsewhere}/deploy/publish"), Some(json!({}))).await;
     assert_eq!(stack(&pool, elsewhere, "production").await.unwrap().unwrap().url.as_deref(), Some("https://own-relay.test"));
 
+    // A first try at Shipyard that never got an app online left only an address behind.
+    let stranded = on_relay("Gagal").await;
+    nomi_server::project_relays::begin(&pool, key, stranded, "production", "old-key", "0.1.5").await.unwrap();
+    nomi_server::project_relays::set_url(&pool, stranded, "production", "https://never-worked.test").await.unwrap();
+    nomi_server::project_relays::set_state(&pool, stranded, "production", "failed", Some("waiting"), Some("no answer")).await.unwrap();
+    let (_, status, _, error, _) = world.publish(stranded).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    assert_eq!(stack(&pool, stranded, "production").await.unwrap().unwrap().url.as_deref(), Some(relay_url.as_str()));
+
+    // One with an app online keeps its backend, and its data, where they are.
+    let online = on_relay("Jalan").await;
+    nomi_server::project_relays::begin(&pool, key, online, "production", "old-key", "0.1.5").await.unwrap();
+    nomi_server::project_relays::set_url(&pool, online, "production", "https://has-data.test").await.unwrap();
+    nomi_server::project_relays::set_state(&pool, online, "production", "failed", None, Some("down")).await.unwrap();
+    sqlx::query("INSERT INTO project_publishes (project_id, environment, status, manifest) VALUES ($1, 'production', 'succeeded', '{}')").bind(online).execute(&pool).await.unwrap();
+    world.call("POST", &format!("/api/projects/{online}/deploy/publish"), Some(json!({}))).await;
+    assert_eq!(stack(&pool, online, "production").await.unwrap().unwrap().url.as_deref(), Some("https://has-data.test"));
+
     let (status, gone) = world.call("DELETE", &format!("/api/projects/{project}"), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{gone}");
     assert!(world.cloud.lock().unwrap().relay.iter().any(|(verb, path, _)| verb == "DELETE" && *path == format!("/projects/{project}")));
-    sqlx::query("DROP DATABASE nomi_relay WITH (FORCE)").execute(&server).await.unwrap();
-    sqlx::query("DROP ROLE nomi_relay").execute(&server).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_app_for_google_never_gets_its_backend_at_shipyard(pool: PgPool) {
+    let mut world = World::new(pool.clone()).await;
+    let shipyard = MockServer::start().await;
+    world.with_shipyard(&shipyard.uri());
+    let project = world.project("Kasir", &[PACKAGE]).await;
+    sqlx::query("UPDATE projects SET backend = 'relay' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+    nomi_server::project_relays::upsert_shared_ready(&pool, &nomi_test_support::TEST_SETTINGS_KEY, project, "dev", "https://dev-relay.test", "dev-key").await.unwrap();
+
+    let (_, said) = world.call("POST", &format!("/api/projects/{project}/deploy/publish"), Some(json!({}))).await;
+    assert!(said.to_string().contains("Admin → Configuration → Relay"), "{said}");
+    assert!(nomi_server::project_relays::stack(&pool, project, "production").await.unwrap().is_none());
+    assert!(shipyard.received_requests().await.unwrap().is_empty());
+}
+
+const GOOGLE_SETUP: &str = "/api/admin/configuration/hosting/google";
+
+impl World {
+    async fn saved(&self, section: &str, field: &str) -> Option<String> {
+        let def = nomi_settings::config::section_named(section).unwrap();
+        nomi_settings::config::load(&self.pool, Some(&nomi_test_support::TEST_SETTINGS_KEY), def).await.unwrap().with_env(|_| None).get(field)
+    }
+
+    /// Takes away what the setup is there to find out, and says where Relay's images are.
+    async fn before_setup(&self) {
+        sqlx::query("DELETE FROM app_config WHERE field IN ('cf_kv_namespace_id', 'gcp_image_repository', 'shipyard_registry_url', 'shipyard_registry_repository', 'shipyard_registry_key')")
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        let images = json!({ "values": { "relay_image": "registry.test/nomi/relay", "functions_image": "registry.test/nomi/relay-functions" } });
+        assert_eq!(self.call("PUT", "/api/admin/configuration/relay", Some(images)).await.0, StatusCode::OK);
+        let bindings = json!({ "success": true, "result": { "bindings": [{ "type": "kv_namespace", "name": "APP_ROUTES", "namespace_id": "kv-of-the-router" }] } });
+        Mock::given(path_regex("/workers/scripts/nomi-app-router/settings$"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(bindings))
+            .with_priority(1)
+            .mount(&self.cloudflare)
+            .await;
+    }
+
+    async fn set_up(&self, body: Value) -> Value {
+        let (status, view) = self.call("POST", &format!("{GOOGLE_SETUP}/setup"), Some(body)).await;
+        assert_eq!((status, &view["state"]), (StatusCode::ACCEPTED, &json!("running")), "{view}");
+        for _ in 0..1600 {
+            let view = self.call("GET", GOOGLE_SETUP, None).await.1;
+            if view["state"] != "running" {
+                return view;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the setup never ended");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn one_press_sets_google_up_and_a_second_changes_nothing(pool: PgPool) {
+    let _turn = relay_turn().await;
+    let world = World::new(pool.clone()).await;
+    world.with_sql_server().await;
+    world.before_setup().await;
+    let (status, view) = world.call("GET", GOOGLE_SETUP, None).await;
+    assert_eq!((status, &view["state"], &view["needs_registry_key"]), (StatusCode::OK, &json!("not_started"), &json!(true)), "{view}");
+    assert!(view["allow_command"].as_str().unwrap().contains("deployer@nomi-prod.iam.gserviceaccount.com"), "{view}");
+    assert!(!view.to_string().contains("projectIamAdmin") && !view.to_string().contains("roles/owner"), "Nomi never gets to hand out rights");
+    let (status, why) = world.call("POST", &format!("{GOOGLE_SETUP}/setup"), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}");
+
+    let view = world.set_up(json!({ "registry_key": "registry-key-value" })).await;
+    assert_eq!(view["state"], "ready", "{view}");
+    assert!(!view.to_string().contains("registry-key-value"));
+    for (section, field, value) in [
+        ("hosting", "cf_kv_namespace_id", "kv-of-the-router"),
+        ("hosting", "gcp_image_repository", "asia-southeast2-docker.pkg.dev/nomi-prod/nomi-images"),
+        ("build_runner", "shipyard_registry_url", "registry.test"),
+        ("build_runner", "shipyard_registry_repository", "nomi/nomi-apps"),
+        ("build_runner", "shipyard_registry_key", "registry-key-value"),
+        ("build_runner", "cloud_build_bucket", "nomi-prod-nomi-builds"),
+        ("build_runner", "primary", "cloud_build"),
+    ] {
+        assert_eq!(world.saved(section, field).await.as_deref(), Some(value), "{field}");
+    }
+    assert_eq!(world.call("GET", PRODUCTION_RELAY, None).await.1["state"], "ready");
+    {
+        let cloud = world.cloud.lock().unwrap();
+        let made = |part: &str| cloud.made.iter().find(|(path, _)| path.ends_with(part)).map(|(_, body)| body.clone()).unwrap_or_else(|| panic!("{part}"));
+        let bucket = made("/storage/v1/b");
+        assert_eq!(bucket["iamConfiguration"]["publicAccessPrevention"], "enforced");
+        assert_eq!(bucket["lifecycle"]["rule"][0]["condition"]["age"], 1);
+        assert_eq!(made("/iam")["bindings"].as_array().unwrap().len(), 2, "what was allowed before stays");
+        let mirror = made("/repositories");
+        assert_eq!(mirror["mode"], "REMOTE_REPOSITORY");
+        assert_eq!(mirror["remoteRepositoryConfig"]["dockerRepository"]["customRepository"]["uri"], "https://registry.test");
+        assert!(!mirror.to_string().contains("registry-key-value"), "the key is in Secret Manager");
+        assert!(cloud.readers["nomi-registry-key"].to_string().contains("service-4242@gcp-sa-artifactregistry.iam.gserviceaccount.com"));
+    }
+    let before = world.cloud.lock().unwrap().patches.len();
+    assert_eq!(world.set_up(json!({})).await["state"], "ready");
+    assert_eq!(world.cloud.lock().unwrap().patches.len(), before, "a Relay that's ready isn't interrupted");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn setting_google_up_uses_the_shared_database_and_never_makes_a_server(pool: PgPool) {
+    let _turn = relay_turn().await;
+    let world = World::new(pool.clone()).await;
+    world.before_setup().await;
+    let key = json!({ "registry_key": "registry-key-value" });
+    let (status, why) = world.call("POST", &format!("{GOOGLE_SETUP}/setup"), Some(key.clone())).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(why.to_string().contains("App databases"), "{why}");
+
+    world.with_shared_database().await;
+    let (_, view) = world.call("GET", GOOGLE_SETUP, None).await;
+    let command = view["allow_command"].as_str().unwrap();
+    assert!(!["sql", "compute", "servicenetworking"].iter().any(|part| command.contains(part)), "no right Nomi doesn't need: {command}");
+    let view = world.set_up(key).await;
+    assert_eq!(view["state"], "ready", "{view}");
+    assert!(!world.cloud.lock().unwrap().made.iter().any(|(path, _)| ["/instances", "/addresses", "/connections"].iter().any(|end| path.ends_with(end))));
+    assert!(world.saved("hosting", "gcp_sql_admin_url").await.is_none());
+}
+
+/// Relay's login has one name on the whole server, so tests that make it take turns. Holds the turn
+/// until dropped.
+async fn relay_turn() -> sqlx::PgConnection {
+    use sqlx::Connection;
+    let mut turn = sqlx::PgConnection::connect(sql_server().0.as_str()).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(7265)").execute(&mut turn).await.unwrap();
+    sqlx::query("DROP DATABASE IF EXISTS nomi_relay WITH (FORCE)").execute(&mut turn).await.unwrap();
+    sqlx::query("DROP ROLE IF EXISTS nomi_relay").execute(&mut turn).await.unwrap();
+    turn
+}
+
+impl World {
+    /// The server an operator saved under App databases, and nothing at Google.
+    async fn with_shared_database(&self) -> sqlx::PgPool {
+        let (admin, _) = sql_server();
+        // The stand-in has no pooler, so the pooled address is one that doesn't answer.
+        let values = json!({ "values": { "dev_direct_url": admin.as_str(), "dev_transaction_pooler_url": "postgres://a:b@127.0.0.1:1/postgres" } });
+        assert_eq!(self.call("PUT", "/api/admin/configuration/sumopod", Some(values)).await.0, StatusCode::OK);
+        sqlx::PgPool::connect(admin.as_str()).await.unwrap()
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn deploying_puts_the_app_and_relay_on_the_shared_database(pool: PgPool) {
+    let _turn = relay_turn().await;
+    let world = World::new(pool.clone()).await;
+    let server = world.with_shared_database().await;
+    let images = json!({ "values": { "relay_image": "registry.test/nomi/relay", "functions_image": "registry.test/nomi/relay-functions" } });
+    assert_eq!(world.call("PUT", "/api/admin/configuration/relay", Some(images)).await.0, StatusCode::OK);
+
+    let own = world.project("Kopi", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    let (_, status, _, error, manifest) = world.publish(own).await;
+    assert_eq!((status.as_str(), &manifest["database"]["migrations_run"]), ("succeeded", &json!(1)), "{error:?}");
+
+    let mut pooler = server_url();
+    pooler.set_host(Some(if pooler.host_str() == Some("localhost") { "127.0.0.1" } else { "localhost" })).unwrap();
+    let values = json!({ "values": { "dev_transaction_pooler_url": pooler.as_str() } });
+    assert_eq!(world.call("PUT", "/api/admin/configuration/sumopod", Some(values)).await.0, StatusCode::OK);
+    let pooled = world.project("Teh", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    assert_eq!(world.publish(pooled).await.1, "succeeded");
+
+    let on_relay = world.project("Kasir", &[PACKAGE]).await;
+    sqlx::query("UPDATE projects SET backend = 'relay' WHERE id = $1").bind(on_relay).execute(&pool).await.unwrap();
+    let key = &nomi_test_support::TEST_SETTINGS_KEY;
+    nomi_server::project_relays::upsert_shared_ready(&pool, key, on_relay, "dev", "https://dev-relay.test", "dev-key").await.unwrap();
+    assert_eq!(world.call("GET", PRODUCTION_RELAY, None).await.1["state"], "not_provisioned", "nobody pressed Set up");
+    let (_, status, _, error, _) = world.publish(on_relay).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    assert_eq!(world.call("GET", PRODUCTION_RELAY, None).await.1["state"], "ready");
+
+    {
+        let cloud = world.cloud.lock().unwrap();
+        let (_, sent) = cloud.patches.iter().rev().find(|(_, body)| body["template"]["revision"].is_string()).unwrap();
+        let env = sent["template"]["containers"][0]["env"].as_array().unwrap();
+        let named = |name: &str| env.iter().filter(|e| e["name"] == name).collect::<Vec<_>>();
+        assert_eq!(named("PUBLIC_NOMI_KEY"), [&json!({ "name": "PUBLIC_NOMI_KEY", "value": "anon-production" })], "what every visitor gets is no secret");
+        assert!(named("NOMI_SERVICE_KEY")[0]["valueSource"]["secretKeyRef"].is_object());
+    }
+
+    // Like in development, one Relay serves every app, wherever the app itself is hosted.
+    let shared = nomi_server::project_relays::stack(&pool, on_relay, "production").await.unwrap().unwrap().url;
+    for provider in ["fly", "cloudflare"] {
+        let pinned = world.project(provider, &[PACKAGE]).await;
+        sqlx::query("UPDATE projects SET backend = 'relay', deploy_provider = $2 WHERE id = $1").bind(pinned).bind(provider).execute(&pool).await.unwrap();
+        nomi_server::project_relays::upsert_shared_ready(&pool, key, pinned, "dev", "https://dev-relay.test", "dev-key").await.unwrap();
+        world.call("POST", &format!("/api/projects/{pinned}/deploy/publish"), Some(json!({}))).await;
+        let live = nomi_server::project_relays::stack(&pool, pinned, "production").await.unwrap();
+        assert_eq!(live.and_then(|stack| stack.url), shared, "an app on {provider} shares it too");
+    }
+
+    let apps: [reqwest::Url; 2] = {
+        let cloud = world.cloud.lock().unwrap();
+        assert!(cloud.patches.iter().all(|(_, body)| body["template"].get("vpcAccess").is_none()), "the shared database isn't on a private network");
+        let relay: reqwest::Url = cloud.secrets["nomi-relay-RELAY_DATABASE_URL"][0].parse().unwrap();
+        assert_eq!((relay.host_str(), relay.port(), relay.path()), (server_url().host_str(), server_url().port(), "/nomi_relay"), "Relay listens, so it takes the direct address");
+        [own, pooled].map(|project| cloud.secrets[&format!("nomi-{}-database-production", project.simple())][0].parse().unwrap())
+    };
+    assert_eq!((apps[0].host_str(), apps[0].port()), (server_url().host_str(), server_url().port()), "a pooler that doesn't know the app's login isn't used");
+    assert_eq!(apps[1].host_str(), pooler.host_str(), "one that does is");
+    assert!(apps.iter().all(|app| app.username().starts_with("nomi_app_")) && apps[0].username() != apps[1].username(), "a login each");
+
+    // Another Nomi that was given the same server must not take the Relay there over.
+    sqlx::query("DELETE FROM shared_production_relay").execute(&pool).await.unwrap();
+    world.call("POST", &format!("{PRODUCTION_RELAY}/provision"), None).await;
+    let mut view = Value::Null;
+    for _ in 0..400 {
+        view = world.call("GET", PRODUCTION_RELAY, None).await.1;
+        if view["state"] != "creating" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(view["state"], "failed");
+    assert!(view["error"].as_str().unwrap().contains("Another Nomi"), "{view}");
+
+    for app in &apps {
+        let name = app.username();
+        sqlx::query(&format!("DROP DATABASE \"{name}\" WITH (FORCE)")).execute(&server).await.unwrap();
+        sqlx::query(&format!("DROP ROLE \"{name}\"")).execute(&server).await.unwrap();
+    }
+}
+
+fn server_url() -> reqwest::Url {
+    sql_server().0
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn testing_the_connection_names_every_step_that_isnt_ready(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let test = || async {
+        let (status, tested) = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await;
+        assert_eq!(status, StatusCode::OK, "{tested}");
+        tested
+    };
+    let of = |tested: &Value, part: &str| {
+        let found = tested["checks"].as_array().unwrap().iter().find(|one| one["part"] == part).unwrap().clone();
+        (found["ok"].as_bool().unwrap(), found["message"].as_str().unwrap().to_string())
+    };
+    let tested = test().await;
+    assert_eq!(tested["success"], false);
+    let parts: Vec<_> = tested["checks"].as_array().unwrap().iter().map(|one| one["part"].as_str().unwrap()).collect();
+    assert_eq!(parts, ["run", "build", "registry", "database", "relay", "address"]);
+    let (ok, why) = of(&tested, "build");
+    assert!(!ok && why.contains("Shipyard builds first"), "{why}");
+    assert!(of(&tested, "registry").0);
+    assert!(!of(&tested, "database").0);
+    let (ok, why) = of(&tested, "relay");
+    assert!(!ok && why.contains("press Provision"), "{why}");
+    let (ok, why) = of(&tested, "address");
+    assert!(!ok && why.contains("router"), "{why}");
+    let told = world.cloudflare.received_requests().await.unwrap();
+    assert!(told.iter().any(|one| one.url.path().ends_with("/values/previews")), "it gets the key for shared links on the way");
+
+    world.with_sql_server().await;
+    let (ok, why) = of(&test().await, "database");
+    assert!(ok, "{why}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_deploy_overview_doesnt_wait_for_a_slow_shipyard(pool: PgPool) {
+    let mut world = World::new(pool.clone()).await;
+    let shipyard = MockServer::start().await;
+    Mock::given(any()).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "data": {}, "error": null })).set_delay(Duration::from_secs(20))).mount(&shipyard).await;
+    world.with_shipyard(&shipyard.uri());
+    let project = world.project("Kasir", &[PACKAGE]).await;
+    sqlx::query("UPDATE projects SET shipyard_app = 'kasir' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+
+    let asked = std::time::Instant::now();
+    let (status, overview) = world.call("GET", &format!("/api/projects/{project}/deploy"), None).await;
+    assert_eq!((status, &overview["available"], &overview["live"]), (StatusCode::OK, &json!(true), &Value::Null), "{overview}");
+    assert!(asked.elapsed() < Duration::from_secs(4), "the page gives up after 4 seconds; this took {:?}", asked.elapsed());
+    assert_eq!(shipyard.received_requests().await.unwrap().len(), 1);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -685,6 +1016,10 @@ async fn a_first_version_that_doesnt_work_isnt_left_online(pool: PgPool) {
     assert_eq!((status.as_str(), url), ("failed", None));
     let error = error.unwrap();
     assert!(!error.contains("console.cloud.google.com") && !error.contains("nomi-prod"), "{error}");
+    let failure: Value = sqlx::query_scalar("SELECT failure FROM project_publishes WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1").bind(project).fetch_one(&pool).await.unwrap();
+    assert_eq!(failure["tail"], json!(["Revision is not ready."]), "Google's reason, without the operator's links");
+    assert_eq!(failure["runtime_logs"], json!(["listening", "order saved"]), "what the app printed while it started");
+    assert!(world.cloud.lock().unwrap().log_filters.last().unwrap().contains("revision_name="), "only this version's");
 
     {
         let mut cloud = world.cloud.lock().unwrap();
@@ -855,5 +1190,71 @@ async fn deleting_a_project_in_admin_queues_its_shipyard_app_and_files(pool: PgP
     assert!(queued.contains(&("shipyard_app".to_string(), "lama".to_string(), Some(org))), "{queued:?}");
     for prefix in [project.to_string(), format!("publishes/{project}"), format!("artifacts/{project}")] {
         assert!(queued.iter().any(|(kind, target, _)| kind == "project_prefix" && target.trim_end_matches('/') == prefix), "{prefix} isn't in {queued:?}");
+    }
+}
+
+/// Published apps and development can each have addresses of their own.
+#[sqlx::test(migrations = "../../migrations")]
+async fn published_apps_use_the_production_address_once_there_is_one(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let save = |values: Value| world.call("PUT", "/api/admin/configuration/sumopod", Some(json!({ "values": values })));
+    let database = || async {
+        let tested = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await.1;
+        let found = tested["checks"].as_array().unwrap().iter().find(|one| one["part"] == "database").unwrap().clone();
+        (found["ok"].as_bool().unwrap(), found["message"].as_str().unwrap().to_string())
+    };
+
+    // Development's answers and production's doesn't: production must not quietly use the other.
+    let server = world.with_shared_database().await;
+    assert!(database().await.0, "without one, it's the shared address");
+    assert_eq!(save(json!({ "prod_direct_url": "postgres://a:hunter2@127.0.0.1:1/postgres" })).await.0, StatusCode::OK);
+    let (ok, why) = database().await;
+    assert!(!ok && why.contains("didn't answer"), "{why}");
+
+    // And the other way around.
+    let admin = server_url();
+    assert_eq!(save(json!({ "prod_direct_url": admin.as_str(), "dev_direct_url": "postgres://a:b@127.0.0.1:1/postgres" })).await.0, StatusCode::OK);
+    assert!(database().await.0);
+    let app = world.project("Kopi", &[PACKAGE, DRIZZLE, JOURNAL, ORDERS]).await;
+    let (_, status, _, error, _) = world.publish(app).await;
+    assert_eq!(status, "succeeded", "{error:?}");
+    let made: reqwest::Url = world.cloud.lock().unwrap().secrets[&format!("nomi-{}-database-production", app.simple())][0].parse().unwrap();
+    assert_eq!((made.host_str(), made.port()), (admin.host_str(), admin.port()));
+    for what in ["DATABASE", "ROLE"] {
+        sqlx::query(&format!("DROP {what} \"{}\"{}", made.username(), if what == "DATABASE" { " WITH (FORCE)" } else { "" })).execute(&server).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_production_address_that_cant_work_is_refused_when_its_saved(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let save = |values: Value| world.call("PUT", "/api/admin/configuration/sumopod", Some(json!({ "values": values })));
+    for wrong in [json!({ "prod_direct_url": "db.sumopod.test:5432" }), json!({ "prod_direct_url": "mysql://u:hunter2@h/db" }), json!({ "prod_transaction_pooler_url": "postgres://u:hunter2@h:6543/db" })] {
+        let (status, why) = save(wrong.clone()).await;
+        assert!(status.is_client_error(), "{wrong}");
+        assert!(!why.to_string().contains("hunter2"), "{why}");
+    }
+    let both = json!({ "prod_direct_url": "postgres://u:p@h/db", "prod_transaction_pooler_url": "postgres://u:p@h:6543/db" });
+    assert_eq!(save(both).await.0, StatusCode::OK);
+    assert_eq!(save(json!({ "prod_direct_url": "", "prod_transaction_pooler_url": "postgres://u:p2@h:6543/db" })).await.0, StatusCode::OK, "the direct one is saved already");
+}
+
+/// A host may let a login make databases but not logins, and every app needs a login of its own.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_login_is_told_exactly_which_right_it_lacks(pool: PgPool) {
+    let world = World::new(pool.clone()).await;
+    let server = world.with_shared_database().await;
+    for (rights, lacks, has) in [("CREATEDB NOCREATEROLE", "CREATEROLE", "CREATEDB"), ("NOCREATEDB CREATEROLE", "CREATEDB", "CREATEROLE"), ("NOCREATEDB NOCREATEROLE", "CREATEDB CREATEROLE", "")] {
+        let name = format!("nomi_test_{}", uuid::Uuid::new_v4().simple());
+        sqlx::query(&format!("CREATE ROLE {name} LOGIN {rights} PASSWORD 'pw'")).execute(&server).await.unwrap();
+        let mut address = server_url();
+        address.set_username(&name).unwrap();
+        address.set_password(Some("pw")).unwrap();
+        world.call("PUT", "/api/admin/configuration/sumopod", Some(json!({ "values": { "prod_direct_url": address.as_str() } }))).await;
+        let tested = world.call("POST", "/api/admin/configuration/hosting/test", Some(json!({ "values": {} }))).await.1;
+        let why = tested["checks"].as_array().unwrap().iter().find(|one| one["part"] == "database").unwrap()["message"].as_str().unwrap().to_string();
+        sqlx::query(&format!("DROP ROLE {name}")).execute(&server).await.unwrap();
+        assert!(why.contains(&format!("ALTER ROLE \"{name}\" {lacks};")), "{why}");
+        assert!(has.is_empty() || !why.contains(has), "{why}");
     }
 }

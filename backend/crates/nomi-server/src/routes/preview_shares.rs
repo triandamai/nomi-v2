@@ -79,7 +79,11 @@ pub async fn list(State(state): State<AppState>, AuthClaims(claims): AuthClaims,
     let mut conn = state.pool.acquire().await.map_err(internal("failed to read the shared links"))?;
     let last = last(&mut conn, project_id).await.map_err(internal("failed to read the shared links"))?;
     let closed_by = last.as_ref().and_then(Last::closed_by_nomi);
-    let shares = home.as_ref().zip(last).and_then(|(home, last)| last.open(&state.settings_key, home)).into_iter().collect();
+    let shares: Vec<PreviewShare> = home.as_ref().zip(last).and_then(|(home, last)| last.open(&state.settings_key, home)).into_iter().collect();
+    drop(conn);
+    if !shares.is_empty() {
+        tell_the_router_once(&state).await;
+    }
     Ok(Json(PreviewShares { available: home.is_some(), shares, closed_by }))
 }
 
@@ -87,14 +91,39 @@ fn refused(status: StatusCode, code: &'static str) -> Response {
     (status, Json(json!({ "error": code }))).into_response()
 }
 
+const ROUTER_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+/// The routing table that has the key since this server started.
+static TOLD: std::sync::Mutex<Option<nomi_cloudflare::CloudflareAppsConfig>> = std::sync::Mutex::new(None);
+
+/// [`tell_the_router`], unless it's known already: for links shared before there was a router.
+async fn tell_the_router_once(state: &AppState) {
+    let Some(cloudflare) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await else { return };
+    let known = TOLD.lock().is_ok_and(|told| told.as_ref() == Some(&cloudflare));
+    if !known && tokio::time::timeout(ROUTER_WITHIN, tell_the_router(&state.pool, &state.http_client, &state.settings_key)).await.is_err() {
+        tracing::warn!("Cloudflare was too slow to be told about shared links; the next look at a link tries again");
+    }
+}
+
 /// Gives the router at Cloudflare the key it brings visitors of shared links in with. Without
 /// Cloudflare in Admin the links only work where the domain points straight at Nomi.
-async fn tell_the_router(state: &AppState) {
-    let Some(cloudflare) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await else { return };
-    let client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cloudflare);
-    if let Err(error) = client.put_preview_key(env_suffix().unwrap_or_default(), &router_key(&state.settings_key)).await {
-        tracing::error!(%error, "the router wasn't told about shared links; they may not open");
+pub async fn tell_the_router(pool: &PgPool, http: &reqwest::Client, settings_key: &[u8; 32]) {
+    let Some(cloudflare) = crate::configuration::cloudflare_credentials_for(pool, Some(settings_key)).await else {
+        return tracing::warn!("Cloudflare isn't set in Admin → App hosting, so the router wasn't told about shared links; they may not open");
+    };
+    match give_the_router_its_key(http, &cloudflare, settings_key).await {
+        Ok(true) => {}
+        Ok(false) => tracing::warn!("the routes KV isn't set in Admin → App hosting, so the router wasn't told about shared links; they may not open"),
+        Err(error) => tracing::error!(%error, "the router wasn't told about shared links; they may not open"),
     }
+}
+
+/// Answers whether there was a place to keep it.
+pub(crate) async fn give_the_router_its_key(http: &reqwest::Client, cloudflare: &nomi_cloudflare::CloudflareAppsConfig, settings_key: &[u8; 32]) -> Result<bool, nomi_cloudflare::CloudflareError> {
+    let kept = nomi_cloudflare::CloudflareClient::new(http, cloudflare).put_preview_key(env_suffix().unwrap_or_default(), &router_key(settings_key)).await?;
+    if let (true, Ok(mut told)) = (kept, TOLD.lock()) {
+        *told = Some(cloudflare.clone());
+    }
+    Ok(kept)
 }
 
 pub async fn create(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path(project_id): Path<Uuid>) -> Result<Response, ApiError> {
@@ -102,7 +131,7 @@ pub async fn create(State(state): State<AppState>, AuthClaims(claims): AuthClaim
     let Some(home) = home_for(&state.pool, project_id).await? else {
         return Ok(refused(StatusCode::CONFLICT, "not_available"));
     };
-    tell_the_router(&state).await;
+    tell_the_router(&state.pool, &state.http_client, &state.settings_key).await;
     let failed = internal("failed to share the app");
     let mut tx = state.pool.begin().await.map_err(&failed)?;
     sqlx::query("SELECT 1 FROM projects WHERE id = $1 FOR UPDATE").bind(project_id).execute(&mut *tx).await.map_err(&failed)?;

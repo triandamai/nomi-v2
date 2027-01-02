@@ -3424,6 +3424,7 @@ dependencies = [
  "flate2",
  "futures",
  "nomi-agent-core",
+ "nomi-attachments",
  "nomi-craft-skills",
  "nomi-embedding",
  "nomi-llm",
@@ -3635,6 +3636,7 @@ version = "0.1.0"
 dependencies = [
  "calamine",
  "image",
+ "image-webp",
  "infer",
  "lopdf",
  "pdf-extract",

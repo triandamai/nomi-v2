@@ -94,8 +94,28 @@ fn storage_problem(saved: impl Fn(&str) -> Option<String>, env: impl Fn(&str) ->
         .then_some("a bucket needs an access key ID and a secret access key")
 }
 
+/// What's wrong with the production database's addresses in `changes`, if anything. `has_direct`:
+/// whether the direct one is set already.
+fn production_database_problem(has_direct: bool, changes: &BTreeMap<String, String>) -> Option<&'static str> {
+    let typed = |field: &str| changes.get(field).map(|value| value.trim()).filter(|value| !value.is_empty());
+    let (pooler, direct) = (typed("prod_transaction_pooler_url"), typed("prod_direct_url"));
+    if [pooler, direct].into_iter().flatten().any(|address| crate::app_database::checked(address).is_none()) {
+        return Some("a production address has to look like postgres://login:password@host:5432/database");
+    }
+    (pooler.is_some() && direct.is_none() && !has_direct).then_some("add the production database's direct address too; the pooler isn't used without it")
+}
+
 /// What a section needs as a whole, beyond each field being valid on its own.
 async fn check_whole(state: &AppState, def: &'static SectionDef, values: &BTreeMap<String, String>) -> Result<(), ApiError> {
+    if def.name == config::SUMOPOD.name {
+        let set = crate::app_database::shared_server(&state.pool, &state.settings_key)
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("couldn't read the configuration: {e}")))?;
+        return match production_database_problem(set.get("prod_direct_url").is_some(), values) {
+            Some(why) => Err((StatusCode::UNPROCESSABLE_ENTITY, why.to_string())),
+            None => Ok(()),
+        };
+    }
     if def.name != config::STORAGE.name {
         return Ok(());
     }
@@ -164,6 +184,9 @@ pub struct TestStorageRequest {
 pub struct TestStorageResponse {
     pub success: bool,
     pub message: String,
+    /// What else a publish needs, for hosting made of several parts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::google_readiness::Check>,
 }
 
 /// `POST /api/admin/configuration/storage/test`: tests the S3 connection with provided or saved credentials.
@@ -194,19 +217,16 @@ pub async fn test_storage(
     let Some(s3) = s3 else {
         return Ok(Json(TestStorageResponse {
             success: false,
-            message: "Storage configuration is incomplete. Bucket, Access Key ID, and Secret Access Key are required.".to_string(),
-        }));
+            message: "Storage configuration is incomplete. Bucket, Access Key ID, and Secret Access Key are required.".to_string(), checks: Vec::new() }));
     };
 
     match s3.test_connection().await {
         Ok(()) => Ok(Json(TestStorageResponse {
             success: true,
-            message: format!("Successfully verified read, write, and delete permissions on bucket '{}'.", s3.bucket()),
-        })),
+            message: format!("Successfully verified read, write, and delete permissions on bucket '{}'.", s3.bucket()), checks: Vec::new() })),
         Err(err) => Ok(Json(TestStorageResponse {
             success: false,
-            message: err,
-        })),
+            message: err, checks: Vec::new() })),
     }
 }
 
@@ -262,6 +282,24 @@ pub async fn provision_shared_production_relay(
     Ok((StatusCode::ACCEPTED, Json(view)))
 }
 
+/// `GET /api/admin/configuration/hosting/google`: how setting up Google Cloud stands.
+pub async fn get_google_setup(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<crate::google_setup::View>, ApiError> {
+    require_admin_owned(&claims, AREA, VIEW)?;
+    crate::google_setup::view(&state.pool, &state.settings_key).await.map(Json).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+/// `POST /api/admin/configuration/hosting/google/setup`: sets it up in the background.
+pub async fn start_google_setup(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<crate::google_setup::Request>,
+) -> Result<(StatusCode, Json<crate::google_setup::View>), ApiError> {
+    require_admin_owned(&claims, AREA, MANAGE)?;
+    let view = crate::google_setup::start(state.pool.clone(), state.http_client.clone(), state.settings_key, claims.sub, req).await?;
+    tracing::info!(user = %claims.sub, state = %view.state, "Google Cloud setup triggered");
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
 /// `POST /api/admin/configuration/hosting/test`: verifies Cloudflare Workers for Platforms
 /// credentials and Dispatch Namespace access using provided or saved values.
 pub async fn test_hosting(
@@ -294,8 +332,7 @@ pub async fn test_hosting(
             let Some(fly_cfg) = crate::configuration::fly_from_section(&section, false) else {
                 return Ok(Json(TestStorageResponse {
                     success: false,
-                    message: "Fly.io API Token and Org Slug are required.".to_string(),
-                }));
+                    message: "Fly.io API Token and Org Slug are required.".to_string(), checks: Vec::new() }));
             };
             let client = nomi_fly::FlyClient::new(&state.http_client, &fly_cfg);
             match client.verify_access().await {
@@ -304,33 +341,34 @@ pub async fn test_hosting(
                     message: format!(
                         "Connected to Fly.io organization '{}' ({} app(s)).",
                         fly_cfg.org_slug, list.total_apps
-                    ),
-                })),
+                    ), checks: Vec::new() })),
                 Err(err) => Ok(Json(TestStorageResponse {
                     success: false,
-                    message: err.to_string(),
-                })),
+                    message: err.to_string(), checks: Vec::new() })),
             }
         }
         config::HostingProvider::CloudRun => {
-            let refused = |message: String| Ok(Json(TestStorageResponse { success: false, message }));
+            let refused = |message: String| Ok(Json(TestStorageResponse { success: false, message, checks: Vec::new() }));
             if let Some(Err(why)) = section.get("gcp_service_account_key").map(|key| nomi_cloudrun::ServiceAccountKey::parse(&key)) {
                 return refused(why.to_string());
             }
             let Some(cfg) = crate::configuration::cloud_run_from_section(&section) else {
                 return refused("A Google service account key and an Artifact Registry repository are required.".to_string());
             };
-            match nomi_cloudrun::CloudRunClient::new(&state.http_client, &cfg).verify_access().await {
-                Ok(()) => Ok(Json(TestStorageResponse { success: true, message: format!("Connected to Cloud Run in '{}', {}.", cfg.project, cfg.region) })),
-                Err(why) => refused(why.to_string()),
-            }
+            let checks = crate::google_readiness::checks(&state, &section, &cfg).await;
+            let waiting = checks.iter().filter(|check| !check.ok).count();
+            let message = match waiting {
+                0 => "Everything a publish to Google needs is ready.".to_string(),
+                1 => "1 part isn't ready yet.".to_string(),
+                more => format!("{more} parts aren't ready yet."),
+            };
+            Ok(Json(TestStorageResponse { success: waiting == 0, message, checks }))
         }
         config::HostingProvider::Cloudflare => {
             let Some(cf_cfg) = crate::configuration::cloudflare_from_section(&section, false) else {
                 return Ok(Json(TestStorageResponse {
                     success: false,
-                    message: "Cloudflare Account ID and API Token are required.".to_string(),
-                }));
+                    message: "Cloudflare Account ID and API Token are required.".to_string(), checks: Vec::new() }));
             };
 
             let client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
@@ -340,25 +378,21 @@ pub async fn test_hosting(
                     message: format!(
                         "Connected to Cloudflare Workers for Platforms dispatch namespace '{}'.",
                         cf_cfg.dispatch_namespace
-                    ),
-                })),
+                    ), checks: Vec::new() })),
                 Err(err) => Ok(Json(TestStorageResponse {
                     success: false,
-                    message: err.to_string(),
-                })),
+                    message: err.to_string(), checks: Vec::new() })),
             }
         }
         config::HostingProvider::Shipyard => {
             if state.shipyard.is_some() {
                 Ok(Json(TestStorageResponse {
                     success: true,
-                    message: "Shipyard hosting is configured on this server.".to_string(),
-                }))
+                    message: "Shipyard hosting is configured on this server.".to_string(), checks: Vec::new() }))
             } else {
                 Ok(Json(TestStorageResponse {
                     success: false,
-                    message: "Shipyard isn't configured on this server.".to_string(),
-                }))
+                    message: "Shipyard isn't configured on this server.".to_string(), checks: Vec::new() }))
             }
         }
     }

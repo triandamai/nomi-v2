@@ -1,3 +1,5 @@
+mod picture_maker;
+
 use std::time::Duration;
 
 use base64::Engine;
@@ -121,6 +123,18 @@ fn cup(name: &str) -> Value {
     json!({ "name": name, "shows": "A glass of iced palm sugar coffee", "alt": "Es kopi susu gula aren", "shape": "4:5" })
 }
 
+fn on_green() -> ResponseTemplate {
+    let bike = image::RgbImage::from_fn(1200, 900, |x, y| if (300..900).contains(&x) && (200..700).contains(&y) { image::Rgb([40, 40, 44]) } else { image::Rgb([0, 250, 20]) });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(bike).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes.into_inner());
+    ResponseTemplate::new(200).set_body_json(json!({ "output_image": { "mime_type": "image/png", "data": data } }))
+}
+
+fn bike() -> Value {
+    json!({ "name": "motor", "shows": "A small electric motorbike from the side", "alt": "Motor listrik", "shape": "4:3", "cut_out": true })
+}
+
 fn states_in(posted: &ToolOutcome) -> Vec<(String, String)> {
     match &posted.block {
         Some(ContentBlock::AppPictures { pictures, .. }) => pictures.iter().map(|picture| (picture.path.clone(), format!("{:?}", picture.state))).collect(),
@@ -174,6 +188,43 @@ async fn the_card_in_the_chat_follows_each_picture(pool: PgPool) {
     app.makes_all().await;
     let shown: Vec<String> = sqlx::query_scalar("SELECT jsonb_array_elements(content_blocks->0->'pictures')->>'state' FROM messages WHERE session_id = $1").bind(app.session).fetch_all(&pool).await.unwrap();
     assert_eq!(shown, ["made", "failed"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_product_can_stand_on_the_page_without_its_background(pool: PgPool) {
+    let app = App::new(&pool).await;
+    app.answers(on_green()).await;
+    let asked = app.asks_for(json!([bike()])).await.unwrap();
+    assert!(asked.display_text.contains("<Picture src=\"/images/motor.webp\" alt=\"Motor listrik\" shape=\"4/3\" class=\"bg-transparent\" />"), "{}", asked.display_text);
+    app.makes_all().await;
+    assert_eq!(app.states().await, ["made"]);
+    let sent = app.asked_google().await.remove(0);
+    assert!(sent["input"].as_str().unwrap().contains("#00FF00") && sent["response_format"]["mime_type"] == "image/png", "{sent}");
+    let kept = app.storage.get_bytes(&format!("{}/static/images/motor.webp", app.project)).await.unwrap().unwrap();
+    let seen = image::load_from_memory(&kept).unwrap().to_rgba8();
+    assert!((seen.width() as f32 / seen.height() as f32 - 4.0 / 3.0).abs() < 0.01, "{:?}", seen.dimensions());
+    assert_eq!((seen.get_pixel(0, 0)[3], seen.get_pixel(seen.width() / 2, seen.height() / 2)[3]), (0, 255));
+    let kind: String = sqlx::query_scalar("SELECT content_type FROM project_media_files WHERE project_id = $1 AND name = 'motor.webp'").bind(app.project).fetch_one(&pool).await.unwrap();
+    assert_eq!(kind, "image/webp");
+
+    picture_maker::is_set_up(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let again = pictures::ByHand { shows: "The same motorbike in red".into(), like: Some("/images/motor.webp".into()), change: true };
+    let by_hand = pictures::ask_by_hand(&mut conn, &app.storage, app.project, app.user, again).await;
+    let by_hand = by_hand.unwrap();
+    assert!(by_hand.path.ends_with(".webp") && by_hand.shape == "4:3", "{} {}", by_hand.path, by_hand.shape);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cut_out_that_kept_its_background_never_lands_on_the_page(pool: PgPool) {
+    let app = App::new(&pool).await;
+    app.answers(made()).await;
+    app.asks_for(json!([bike()])).await.unwrap();
+    app.makes_all().await;
+    assert_eq!(app.states().await, ["failed"]);
+    let asked = app.asked_google().await;
+    assert!(asked.len() == 2 && asked.iter().all(|body| body["input"].as_str().unwrap().contains("#00FF00")), "both tries ask for a plain ground");
+    assert!(app.storage.get_bytes(&format!("{}/static/images/motor.webp", app.project)).await.unwrap().is_none());
 }
 
 #[sqlx::test(migrations = "../../migrations")]

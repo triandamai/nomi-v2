@@ -133,7 +133,7 @@ impl MediaSupport {
 }
 
 const NAMED_AFTER_THEIR_EYES: [&str; 3] = ["vision", "-vl", "llava"];
-const KNOWN_TO_SEE: [&str; 3] = ["pixtral", "gemma-3", "deepseek-v4.1"];
+const KNOWN_TO_SEE: [&str; 5] = ["pixtral", "gemma-3", "deepseek-v4.1", "kimi-k3", "muse-spark"];
 
 fn vision_guess(model: &str) -> MediaSupport {
     if NAMED_AFTER_THEIR_EYES.iter().chain(&KNOWN_TO_SEE).any(|name| model.contains(name)) {

@@ -157,6 +157,12 @@ jobs:
     uses: ./.github/workflows/deploy-gallery.yml
     secrets: inherit
 
+  deploy-router:
+    name: Deploy app router to Cloudflare
+    needs: [backend, deploy-backend]
+    uses: ./.github/workflows/deploy-router.yml
+    secrets: inherit
+
   deploy-refs:
     name: Deploy Refs to Cloudflare
     needs: refs

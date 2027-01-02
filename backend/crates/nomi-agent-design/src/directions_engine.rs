@@ -7,6 +7,7 @@ use futures::stream::{FuturesUnordered, Stream, StreamExt};
 use nomi_agent_core::design_artifact::{ArtifactFile, PEN_ENTRY};
 use nomi_agent_core::design_directions::Direction;
 use nomi_agent_core::ToolMedia;
+use nomi_craft_skills::named_style::Style;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
@@ -277,8 +278,8 @@ pub fn build_fallback_artboard(
     let screen_id = screen_id(slot);
     let prefix = slot_prefix(slot);
 
-    let bg = color_or(dir, 0, "#FAF8F5");
-    let surface = color_or(dir, 1, "#FFFFFF");
+    let bg = color_or(dir, 0, "#F7F7F7");
+    let surface = color_or(dir, 1, "#FDFDFD");
     let ink = color_or(dir, 2, "#18181B");
     let accent = color_or(dir, 3, &color_or(dir, 1, "#2563EB"));
     let muted = if hex_luminance(&bg).is_some_and(|l| l < 0.2) {
@@ -560,6 +561,7 @@ fn build_worker_prompts(
     shared_copy: &Value,
     photos: &[&str],
     rag_memory: Option<&str>,
+    style: Option<Style>,
 ) -> (String, String) {
     let (w, h, _) = screen_type.dimensions();
 
@@ -571,6 +573,7 @@ fn build_worker_prompts(
         has_approved_design: false,
         is_revision: false,
         page_count: 1,
+        style,
         request_text: &dir.summary,
     });
     let mut system = format!(
@@ -747,6 +750,7 @@ pub struct DirectionsJob<'a> {
     pub inline_pens: &'a [Option<Value>],
     pub moodboards: &'a [String],
     pub rag_memory: Option<&'a str>,
+    pub style: Option<Style>,
     pub live: Option<&'a LiveUpdates>,
 }
 
@@ -775,7 +779,7 @@ pub fn drawing_briefs(job: DirectionsJob<'_>) -> Vec<DrawingBrief> {
         .iter()
         .enumerate()
         .map(|(slot, dir)| {
-            let (system, mut prompt) = build_worker_prompts(slot, dir, job.screen_type, job.shared_copy, &job.photos_for(slot), job.rag_memory);
+            let (system, mut prompt) = build_worker_prompts(slot, dir, job.screen_type, job.shared_copy, &job.photos_for(slot), job.rag_memory, job.style);
             if let Some(moodboard) = job.moodboard(slot) {
                 prompt.push_str(moodboard);
             }
@@ -936,7 +940,7 @@ pub async fn generate_parallel_directions_canvas(
     inline_pens: &[Option<Value>],
     rag_memory: Option<&str>,
 ) -> MergedDirectionsCanvas {
-    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, photos: &[], inline_pens, moodboards: &[], rag_memory, live: None };
+    let job = DirectionsJob { session_id, user_id, directions, screen_type, shared_copy, hero_image, photos: &[], inline_pens, moodboards: &[], rag_memory, style: None, live: None };
     let mut outcomes: Vec<DirectionArtboardOutcome> = draw_directions(worker, job).collect().await;
     outcomes.sort_by_key(|outcome| outcome.index);
     let canvas_pen = side_by_side_canvas(directions, screen_type, &outcomes);
@@ -1205,10 +1209,10 @@ mod tests {
         let bad_str = serde_json::to_string(&bad).unwrap();
         assert!(!bad_str.contains("design-1-media"), "rejects traversal path: {bad_str}");
 
-        let (_, worker_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/kopi.jpg"], None);
+        let (_, worker_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/kopi.jpg"], None, None);
         assert!(worker_prompt.contains(r#""src":"_images/kopi.jpg""#), "worker prompt uses canonical src key: {worker_prompt}");
 
-        let (_, bad_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/../secret.png"], None);
+        let (_, bad_prompt) = build_worker_prompts(0, &dirs[0], ScreenType::Landing, &copy, &["_images/../secret.png"], None, None);
         assert!(!bad_prompt.contains("secret.png"), "worker prompt rejects traversal path: {bad_prompt}");
     }
 
@@ -1289,7 +1293,7 @@ mod tests {
 
     #[test]
     fn a_worker_is_given_the_whole_canvas_format() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
         assert!(system.contains(CANVAS), "no section of the canvas format is cut from the worker's prompt");
     }
 
@@ -1299,9 +1303,9 @@ mod tests {
 
     #[test]
     fn a_worker_draws_on_the_directions_idea() {
-        let (_, user) = build_worker_prompts(0, &direction_with_an_idea(), ScreenType::Landing, &json!({}), &[], None);
+        let (_, user) = build_worker_prompts(0, &direction_with_an_idea(), ScreenType::Landing, &json!({}), &[], None, None);
         assert!(user.contains("Idea: The oven is the clock of the street."), "{user}");
-        let (_, without) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
+        let (_, without) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
         assert!(!without.contains("Idea:"), "{without}");
     }
 
@@ -1327,6 +1331,7 @@ mod tests {
             inline_pens: &[],
             moodboards: &[],
             rag_memory: None,
+            style: None,
             live: None,
         };
         let mut drawn: Vec<_> = draw_directions(&worker, job).collect().await;
@@ -1354,7 +1359,7 @@ mod tests {
 
     #[test]
     fn a_worker_is_told_how_text_and_labels_take_their_size() {
-        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None);
+        let (system, _) = build_worker_prompts(0, &sample_directions()[0], ScreenType::Landing, &json!({}), &[], None, None);
         let contract = system.split("## Layout contract").nth(1).expect("the prompt has a layout contract");
         let contract = contract.split("\n## ").next().unwrap();
         for said in ["fixed-width", "fill_container", "fit_content", "gap"] {
@@ -1544,6 +1549,7 @@ mod tests {
             inline_pens: &[],
             moodboards: &[],
             rag_memory: None,
+            style: None,
             live: Some(&live),
         };
         let outcomes: Vec<_> = draw_directions(&TypingWorker, job).collect().await;

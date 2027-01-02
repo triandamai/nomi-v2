@@ -416,6 +416,27 @@ async fn a_link_is_a_dev_address_next_to_the_published_apps(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn looking_at_an_older_link_gives_the_router_its_key_once(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    shop.share().await;
+    let cloudflare = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(ResponseTemplate::new(200).set_body_json(json!({ "success": true }))).mount(&cloudflare).await;
+    let values: BTreeMap<String, String> = [("cf_account_id", "acc".to_string()), ("cf_api_token", "t".into()), ("cf_kv_namespace_id", "kv".into()), ("cf_api_base", cloudflare.uri())]
+        .into_iter()
+        .map(|(name, value)| (name.to_string(), value))
+        .collect();
+    nomi_settings::config::save(&pool, &nomi_test_support::TEST_SETTINGS_KEY, &nomi_settings::config::HOSTING, &values, shop.owner.id).await.unwrap();
+    nomi_settings::config::forget();
+    for _ in 0..2 {
+        let (_, listed) = shop.app.get(&shop.shares(), &shop.owner).await;
+        assert_eq!(listed["shares"].as_array().unwrap().len(), 1);
+    }
+    let told = cloudflare.received_requests().await.unwrap();
+    assert_eq!(told.iter().filter(|one| one.url.path().ends_with("/values/previews")).count(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
     let _turn = GLOBALS.lock().await;
     let shop = Shop::open(pool.clone()).await;
@@ -431,9 +452,39 @@ async fn only_nomis_router_may_say_which_link_was_opened(pool: PgPool) {
     let passed_on = shop.running.received_requests().await.unwrap();
     assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-router"), "the key never reaches an app");
 
+    // A proxy in front of Nomi puts its own name in x-forwarded-host, so the router says it in a header of its own too.
+    let behind_a_proxy = [("x-forwarded-host", "api.nomi.test"), ("x-nomi-opened", opened.as_str()), ("x-nomi-router", key.as_str())];
+    let (status, _, _) = shop.knock(&nomi, "GET", "/", &behind_a_proxy, "").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = shop.knock(&nomi, "GET", "/", &behind_a_proxy[..2], "").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "anyone can say that; only the router is believed");
+
     for headers in [vec![("x-forwarded-host", opened.as_str())], vec![("x-forwarded-host", opened.as_str()), ("x-nomi-router", "guess")]] {
         let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
         assert!(!page.contains("Kasir Kopi Senja"), "an app never opens at Nomi's own address: {page}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_link_opens_when_a_proxy_rewrites_the_forwarded_host(pool: PgPool) {
+    let _turn = GLOBALS.lock().await;
+    let shop = Shop::open(pool.clone()).await;
+    apps_live_at(&pool, shop.owner.id, "apps.test").await;
+    let share = shop.share().await;
+    let opened = host(&share);
+    let nomi = json!({ "url": "https://api.nomi.test/" });
+    let key = nomi_server::share_door::router_key(&nomi_test_support::TEST_SETTINGS_KEY);
+    let rewritten = ("x-forwarded-host", "api.nomi.test");
+
+    let (status, _, page) = shop.knock(&nomi, "GET", "/", &[rewritten, ("x-nomi-opened", &opened), ("x-nomi-router", &key)], "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.starts_with(PAGE), "{page}");
+    let passed_on = shop.running.received_requests().await.unwrap();
+    assert!(!passed_on.last().unwrap().headers.contains_key("x-nomi-opened"), "what the router says never reaches an app");
+
+    for headers in [vec![rewritten, ("x-nomi-opened", opened.as_str())], vec![rewritten, ("x-nomi-opened", opened.as_str()), ("x-nomi-router", "guess")]] {
+        let (_, _, page) = shop.knock(&nomi, "GET", "/", &headers, "").await;
+        assert!(!page.contains("Kasir Kopi Senja"), "only Nomi's router may say which link was opened: {page}");
     }
 }
 
