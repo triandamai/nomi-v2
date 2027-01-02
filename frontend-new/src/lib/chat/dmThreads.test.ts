@@ -163,4 +163,36 @@ describe('dmThreads', () => {
 		];
 		expect(getMergedGroupChats(recents, []).map((g) => g.id)).toEqual(['dup-1', 'g-2']);
 	});
+
+	it('keeps server activity order in getMergedGroupChats when clicking an older group chat', () => {
+		const crew = [
+			{ agent: 'nomi' as const, name: 'Nomi', agentType: 'chitchat' },
+			{ agent: 'maya' as const, name: 'Maya', agentType: 'files' },
+			{ agent: 'sora' as const, name: 'Sora', agentType: 'design' },
+			{ agent: 'rena' as const, name: 'Rena', agentType: 'planning' },
+			{ agent: 'koda' as const, name: 'Koda', agentType: 'coding' },
+		];
+		const recents = [
+			{ href: '/chat/g-newest', kind: 'chat' as const, title: 'Build app', when: '29m', agents: ['design', 'planning', 'coding'] },
+			{ href: '/chat/g-second', kind: 'chat' as const, title: 'Second chat', when: '27 Nov', agents: ['chitchat', 'files', 'coding'] },
+			{ href: '/chat/g-old', kind: 'chat' as const, title: 'Old chat', when: '23 Nov', agents: ['chitchat', 'files'] },
+		];
+
+		expect(getMergedGroupChats(recents, crew).map((g) => g.id)).toEqual(['g-newest', 'g-second', 'g-old']);
+
+		rememberGroupChat('g-second', ['nomi', 'maya', 'koda'], 'Nomi, Maya & Koda', ['Nomi', 'Maya', 'Koda'], false);
+		expect(getMergedGroupChats(recents, crew).map((g) => g.id)).toEqual(['g-newest', 'g-second', 'g-old']);
+
+		rememberGroupChat('g-old', ['nomi', 'maya'], 'Custom Old Name', ['Nomi', 'Maya'], false);
+		expect(getMergedGroupChats(recents, crew).map((g) => [g.id, g.name])).toEqual([
+			['g-newest', 'Sora, Rena & Koda'],
+			['g-second', 'Nomi, Maya & Koda'],
+			['g-old', 'Custom Old Name'],
+		]);
+		expect(getGroupChats().map((g) => g.id)).toEqual(['g-second', 'g-old']);
+
+		const afterNewMessage = [recents[2], recents[0], recents[1]];
+		expect(getMergedGroupChats(afterNewMessage, crew).map((g) => g.id)).toEqual(['g-old', 'g-newest', 'g-second']);
+	});
 });
+
