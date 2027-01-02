@@ -605,3 +605,10 @@ describe('what a release deploys', () => {
 		expect(previewProject(host, suffix)).toBe(project);
 	});
 });
+
+describe('the web deploy', () => {
+	it('leaves source maps out, since ours are over the 15 MiB Cloudflare accepts', () => {
+		const config = JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+		expect(config.upload_source_maps).toBe(false);
+	});
+});
