@@ -202,6 +202,7 @@ impl Tool for GenerateImage {
                         "enum": nomi_tools_images::IMAGE_FORMATS,
                         "description": "Output container: jpeg (default, photos) or png (crisp illustrations or flat graphic fills)"
                     },
+                    "cut_out": {"type": "boolean", "description": nomi_agent_core::prompts::CUT_OUT_OPTION},
                     "image_size": {
                         "type": "string",
                         "enum": nomi_tools_images::TOOL_IMAGE_SIZES,
@@ -222,9 +223,13 @@ impl Tool for GenerateImage {
 
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         use nomi_agent_core::design_images;
-        use nomi_agent_core::prompts::{DESIGN_IMAGES_ALLOWANCE, DESIGN_IMAGES_DEMO, DESIGN_IMAGES_NOT_SET_UP, DESIGN_IMAGE_MADE};
+        use nomi_agent_core::prompts::{CUT_OUT_HAS_A_GROUND, CUT_OUT_RULES, DESIGN_IMAGES_ALLOWANCE, DESIGN_IMAGES_DEMO, DESIGN_IMAGES_NOT_SET_UP, DESIGN_IMAGE_MADE};
         let (session_id, user_id) = (ctx.session_id, ctx.user_id);
-        let prompts_list = parse_image_prompts(&input)?;
+        let cut_out = input.get("cut_out").and_then(Value::as_bool).unwrap_or(false);
+        let mut prompts_list = parse_image_prompts(&input)?;
+        if cut_out {
+            prompts_list.iter_mut().for_each(|prompt| *prompt = format!("{prompt}. {CUT_OUT_RULES}"));
+        }
         let settings = nomi_tools_images::settings(&mut **conn).await.0;
         let makers = match &self.makers {
             Some(makers) => makers.clone(),
@@ -252,7 +257,7 @@ impl Tool for GenerateImage {
 
         let aspect = nomi_tools_images::aspect_ratio(input.get("aspect_ratio").and_then(Value::as_str));
         let req_size = nomi_tools_images::image_size(input.get("image_size").and_then(Value::as_str), &settings.image_size);
-        let req_mime = nomi_tools_images::output_mime(input.get("format").and_then(Value::as_str));
+        let req_mime = if cut_out { "image/png" } else { nomi_tools_images::output_mime(input.get("format").and_then(Value::as_str)) };
 
         let wishes: Vec<Wish<'_>> = prompts_list.iter().map(|prompt| Wish { prompt, aspect, size: req_size, mime: req_mime, sources: &source_refs }).collect();
         let results = futures::future::join_all(wishes.iter().map(|wish| nomi_tools_images::make(&makers, wish))).await;
@@ -265,9 +270,19 @@ impl Tool for GenerateImage {
 
         for (idx, res) in results.into_iter().enumerate() {
             match res {
-                Ok((maker, Made { mime: out_mime, bytes, cost })) => {
+                Ok((maker, Made { mime: made_mime, bytes: made_bytes, cost })) => {
+                    let (out_mime, bytes, shown) = if cut_out {
+                        let Some((cut, shown)) = without_its_ground(made_bytes, aspect).await else {
+                            errors.push(format!("#{} ({CUT_OUT_HAS_A_GROUND})", idx + 1));
+                            continue;
+                        };
+                        ("image/webp".to_string(), cut, Some(shown))
+                    } else {
+                        (made_mime, made_bytes, None)
+                    };
                     let file = design_images::new_file_name(&out_mime);
-                    let seen = ToolMedia { media_type: out_mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
+                    let seen_mime = if shown.is_some() { nomi_tools_images::OUTPUT_MIME } else { out_mime.as_str() };
+                    let seen = ToolMedia { media_type: seen_mime.to_string(), data: nomi_tools_images::to_base64(shown.as_ref().unwrap_or(&bytes)), name: file.clone() };
                     nomi_storage::blob::attachment_store()
                         .put_bytes(&design_images::key(session_id, &file), bytes, &out_mime)
                         .await
@@ -322,6 +337,17 @@ impl Tool for GenerateImage {
         }
         Ok(ToolOutcome { display_text, block: first_block, media })
     }
+}
+
+async fn without_its_ground(made: Vec<u8>, aspect: &'static str) -> Option<(Vec<u8>, Vec<u8>)> {
+    tokio::task::spawn_blocking(move || {
+        let cut = nomi_attachments::cut_out(&made, nomi_tools_images::sides_of(aspect), nomi_attachments::MOST_BYTES_OF_A_CUT_OUT)?;
+        let shown = nomi_attachments::shown_on_grey(&cut)?;
+        Some((cut, shown))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 fn parse_image_prompts(input: &Value) -> Result<Vec<String>, String> {

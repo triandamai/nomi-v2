@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nomi_agent_core::content_block::{AppPicture, PictureState};
-use nomi_agent_core::prompts::{MAKE_PICTURES_DESCRIPTION, PICTURES_BEING_MADE, PICTURES_LEFT_OUT, PICTURES_USED_UP, PICTURE_IN_SIMPLE_WORDS, PICTURE_RULES};
+use nomi_agent_core::prompts::{CUT_OUT_HAS_A_GROUND, CUT_OUT_OPTION, CUT_OUT_RULES, MAKE_PICTURES_DESCRIPTION, PICTURES_BEING_MADE, PICTURES_LEFT_OUT, PICTURES_USED_UP, PICTURE_IN_SIMPLE_WORDS, PICTURE_RULES};
 use nomi_agent_core::realtime::{MqttPublisher, StreamEnvelope};
 use nomi_agent_core::{design_artifact, design_handoff, design_images, ContentBlock, Db, ToolOutcome};
 use nomi_llm::ToolDefinition;
@@ -40,6 +40,7 @@ struct Wanted {
     alt: String,
     shape: &'static str,
     large: bool,
+    cut_out: bool,
     source_path: Option<String>,
 }
 
@@ -56,6 +57,7 @@ struct Due {
     alt: String,
     shape: String,
     large: bool,
+    cut_out: bool,
     source_path: Option<String>,
     tries: i32,
 }
@@ -80,6 +82,7 @@ pub fn make_pictures_tool_definition() -> ToolDefinition {
                             "alt": { "type": "string", "description": "What it shows for someone who can't see it, in the app's language" },
                             "shape": { "type": "string", "enum": nomi_tools_images::ASPECT_RATIOS },
                             "large": { "type": "boolean", "description": "True only for the one picture that fills the width of a page" },
+                            "cut_out": { "type": "boolean", "description": CUT_OUT_OPTION },
                             "change": { "type": "string", "description": "A picture already in the project to start from, by its path" }
                         },
                         "required": ["name", "shows", "alt", "shape"]
@@ -212,13 +215,16 @@ pub async fn ask_by_hand(conn: &mut PgConnection, storage: &ProjectStore, projec
         Some(path) => storage.get_bytes(&project_file_key(project_id, path)).await.ok().flatten().and_then(|bytes| nomi_attachments::sides(&bytes)).map_or(USUAL_SHAPE, |(width, height)| nearest_shape(width, height)),
         None => USUAL_SHAPE,
     };
+    let source_path = there.filter(|_| asked.change);
+    let cut_out: bool = sqlx::query_scalar("SELECT COALESCE((SELECT cut_out FROM app_pictures WHERE project_id = $1 AND path = $2 ORDER BY created_at DESC LIMIT 1), false)").bind(project_id).bind(&source_path).fetch_one(&mut *conn).await?;
     let picture = Wanted {
-        path: free_path(folder(&stack), &shows, &taken),
+        path: free_path(folder(&stack), &shows, ending(cut_out), &taken),
         prompt: format!("{shows}. {PICTURE_RULES}"),
         alt: shows,
         shape,
         large: false,
-        source_path: there.filter(|_| asked.change),
+        cut_out,
+        source_path,
     };
     let id = put_in_line(conn, Uuid::new_v4(), project_id, None, user_id, paid_by, &picture).await?;
     Ok(sqlx::query_as(&format!("SELECT {ASKED} FROM app_pictures WHERE id = $1")).bind(id).fetch_one(conn).await?)
@@ -239,14 +245,22 @@ fn nearest_shape(width: u32, height: u32) -> &'static str {
     nomi_tools_images::ASPECT_RATIOS.into_iter().min_by(|one, other| off(one).total_cmp(&off(other))).unwrap_or(USUAL_SHAPE)
 }
 
-fn free_path(folder: &str, words: &str, taken: &[String]) -> String {
+fn ending(cut_out: bool) -> &'static str {
+    if cut_out {
+        "webp"
+    } else {
+        "jpg"
+    }
+}
+
+fn free_path(folder: &str, words: &str, ending: &str, taken: &[String]) -> String {
     let plain = file_name(words);
     let plain = if plain.is_empty() { "gambar" } else { plain.as_str() };
-    let one = format!("{folder}/{plain}.jpg");
+    let one = format!("{folder}/{plain}.{ending}");
     let mut free = one;
     let mut count = 2;
     while taken.contains(&free) {
-        free = format!("{folder}/{plain}-{count}.jpg");
+        free = format!("{folder}/{plain}-{count}.{ending}");
         count += 1;
     }
     free
@@ -259,8 +273,8 @@ fn file_name(words: &str) -> String {
 
 async fn put_in_line(conn: &mut PgConnection, batch_id: Uuid, project_id: Uuid, session_id: Option<Uuid>, user_id: Uuid, paid_by: Uuid, picture: &Wanted) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar(
-        "INSERT INTO app_pictures (batch_id, project_id, session_id, user_id, paid_by, path, prompt, alt, shape, large, source_path, by_hand) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $3 IS NULL) RETURNING id",
+        "INSERT INTO app_pictures (batch_id, project_id, session_id, user_id, paid_by, path, prompt, alt, shape, large, source_path, cut_out, by_hand) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $3 IS NULL) RETURNING id",
     )
     .bind(batch_id)
     .bind(project_id)
@@ -273,6 +287,7 @@ async fn put_in_line(conn: &mut PgConnection, batch_id: Uuid, project_id: Uuid, 
     .bind(picture.shape)
     .bind(picture.large)
     .bind(&picture.source_path)
+    .bind(picture.cut_out)
     .fetch_one(conn)
     .await
 }
@@ -283,7 +298,8 @@ impl Wanted {
         let alt = self.alt.replace('"', "&quot;");
         let src = address(&self.path);
         if has_component {
-            format!("<Picture src=\"{src}\" alt=\"{alt}\" shape=\"{shape}\" />")
+            let ground = if self.cut_out { " class=\"bg-transparent\"" } else { "" };
+            format!("<Picture src=\"{src}\" alt=\"{alt}\" shape=\"{shape}\"{ground} />")
         } else {
             format!("<img src=\"{src}\" alt=\"{alt}\" style=\"aspect-ratio: {shape}\">")
         }
@@ -312,7 +328,8 @@ fn wanted(input: &Value, stack: &str) -> Result<Vec<Wanted>, String> {
     let mut pictures: Vec<Wanted> = Vec::with_capacity(asked.len());
     for picture in asked {
         let name = file_name(&text(picture, "name").ok_or("every picture needs a name")?);
-        let path = format!("{}/{name}.jpg", folder(stack));
+        let cut_out = picture.get("cut_out").and_then(Value::as_bool).unwrap_or(false);
+        let path = format!("{}/{name}.{}", folder(stack), ending(cut_out));
         validate_path(&path)?;
         if name.is_empty() || pictures.iter().any(|other| other.path == path) {
             return Err(format!("every picture needs a name of its own, not \"{name}\""));
@@ -325,6 +342,7 @@ fn wanted(input: &Value, stack: &str) -> Result<Vec<Wanted>, String> {
             alt,
             shape: nomi_tools_images::aspect_ratio(picture.get("shape").and_then(Value::as_str)),
             large: picture.get("large").and_then(Value::as_bool).unwrap_or(false),
+            cut_out,
             source_path: text(picture, "change"),
         });
     }
@@ -384,7 +402,7 @@ pub async fn make_due(pool: &PgPool, storage: &ProjectStore, makers: &[Maker], m
         "UPDATE app_pictures SET state = 'making', tries = tries + 1, started_at = now() WHERE id IN ( \
              SELECT id FROM app_pictures WHERE state = 'waiting' OR (state = 'making' AND started_at < now() - make_interval(mins => $2)) \
              ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED) \
-         RETURNING id, batch_id, project_id, session_id, user_id, paid_by, path, prompt, alt, shape, large, source_path, tries",
+         RETURNING id, batch_id, project_id, session_id, user_id, paid_by, path, prompt, alt, shape, large, cut_out, source_path, tries",
     )
     .bind(DUE_AT_ONCE)
     .bind(GIVEN_UP_AFTER_MINUTES)
@@ -432,14 +450,17 @@ async fn paint<'m>(storage: &ProjectStore, makers: &'m [Maker], picture: &Due) -
         None => None,
     };
     let simple = PICTURE_IN_SIMPLE_WORDS.replace("{alt}", &picture.alt);
-    let prompt = if picture.tries < MOST_TRIES || source.is_some() { picture.prompt.as_str() } else { simple.as_str() };
+    let words = if picture.tries < MOST_TRIES || source.is_some() { picture.prompt.as_str() } else { simple.as_str() };
+    let prompt = if picture.cut_out { format!("{words} {CUT_OUT_RULES}") } else { words.to_string() };
+    let mime = if picture.cut_out { "image/png" } else { nomi_tools_images::OUTPUT_MIME };
     let sources: Vec<(&str, &[u8])> = source.iter().map(|(mime, bytes)| (*mime, bytes.as_slice())).collect();
-    let wish = Wish { prompt, aspect: &picture.shape, size: picture.size(), mime: nomi_tools_images::OUTPUT_MIME, sources: &sources };
+    let wish = Wish { prompt: &prompt, aspect: &picture.shape, size: picture.size(), mime, sources: &sources };
     let (maker, Made { bytes, cost, .. }) = nomi_tools_images::make(makers, &wish).await?;
-    let bytes = tokio::task::spawn_blocking(move || nomi_attachments::light_jpeg(&bytes, LONGEST_SIDE, MOST_BYTES))
+    let (cut_out, shape) = (picture.cut_out, nomi_tools_images::sides_of(&picture.shape));
+    let bytes = tokio::task::spawn_blocking(move || if cut_out { nomi_attachments::cut_out(&bytes, shape, nomi_attachments::MOST_BYTES_OF_A_CUT_OUT) } else { nomi_attachments::light_jpeg(&bytes, LONGEST_SIDE, MOST_BYTES) })
         .await
         .map_err(|e| other(e.to_string()))?
-        .ok_or(ImageError { code: ImageErrorCode::NoImage, detail: "it can't be opened".to_string() })?;
+        .ok_or_else(|| ImageError { code: ImageErrorCode::NoImage, detail: if cut_out { CUT_OUT_HAS_A_GROUND } else { "it can't be opened" }.to_string() })?;
     Ok((maker, bytes, cost))
 }
 
@@ -470,7 +491,7 @@ async fn add_to_media(conn: &mut PgConnection, picture: &Due, bytes: Vec<u8>) ->
     let key = project_media_key(picture.project_id, id, name);
     let added = sqlx::query(
         "INSERT INTO project_media_files (id, project_id, name, content_type, category, size_bytes, storage_key, public_url, uploaded_by) \
-         VALUES ($1, $2, $3, 'image/jpeg', 'image', $4, $5, $6, $7) ON CONFLICT (project_id, folder, name) DO NOTHING",
+         VALUES ($1, $2, $3, $8, 'image', $4, $5, $6, $7) ON CONFLICT (project_id, folder, name) DO NOTHING",
     )
     .bind(id)
     .bind(picture.project_id)
@@ -479,13 +500,14 @@ async fn add_to_media(conn: &mut PgConnection, picture: &Due, bytes: Vec<u8>) ->
     .bind(&key)
     .bind(format!("/hooks/sites/{}/media/{id}/{name}", picture.project_id))
     .bind(picture.user_id)
+    .bind(mime_of(name))
     .execute(&mut *conn)
     .await
     .map_err(|e| e.to_string())?;
     if added.rows_affected() == 0 {
         return Ok(());
     }
-    if let Err(e) = attachment_store().put_bytes(&key, bytes, "image/jpeg").await {
+    if let Err(e) = attachment_store().put_bytes(&key, bytes, mime_of(name)).await {
         sqlx::query("DELETE FROM project_media_files WHERE id = $1").bind(id).execute(conn).await.map_err(|e| e.to_string())?;
         return Err(e.to_string());
     }

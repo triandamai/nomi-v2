@@ -763,6 +763,15 @@ pub const MAKE_PICTURES_DESCRIPTION: &str = "Make real pictures for the app: up 
 
 pub const PICTURE_RULES: &str = "A real photograph. No text, letters, logos, watermarks, borders or collage.";
 
+pub const CUT_OUT_RULES: &str = "Whatever was said about the surroundings: show only the one subject, whole and uncut with a little room on every side, in front of \
+     one perfectly flat, even, pure green (#00FF00) background. No floor, wall, shadow, gradient or second object, and no green light on the subject. \
+     If the subject itself is green, the background is pure magenta (#FF00FF) instead.";
+
+pub const CUT_OUT_HAS_A_GROUND: &str = "its background couldn't be taken away";
+
+pub const CUT_OUT_OPTION: &str = "True for one object, product or dish that stands free on the page, without its background: on a field of colour, in front of a light, or \
+     between large words. It comes back whole, fills its shape and stands on the lower edge of it";
+
 pub const PICTURE_IN_SIMPLE_WORDS: &str = "A calm, simple photograph of: {alt}. No people, text, letters or logos.";
 
 pub const PICTURES_BEING_MADE: &str = "These pictures are being made now and appear by themselves, so go on writing and don't wait. Put each one in its place{import}. Where you already wrote another address for one of them, change it to this one now, also in example data:";

@@ -113,6 +113,11 @@ pub fn aspect_ratio(asked: Option<&str>) -> &'static str {
     ASPECT_RATIOS.iter().find(|r| **r == asked).copied().unwrap_or("1:1")
 }
 
+pub fn sides_of(shape: &str) -> (u32, u32) {
+    let side = |words: &str| words.parse::<u32>().ok().filter(|side| *side > 0);
+    shape.split_once(':').and_then(|(across, down)| Some((side(across)?, side(down)?))).unwrap_or((1, 1))
+}
+
 /// Maps requested `format` (`"jpeg"` | `"png"`) to its MIME type, defaulting to `image/jpeg`.
 pub fn output_mime(format: Option<&str>) -> &'static str {
     match format.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
@@ -362,6 +367,7 @@ mod tests {
         assert_eq!(aspect_ratio(Some("16:9")), "16:9");
         assert_eq!(aspect_ratio(Some("7:3")), "1:1", "an unknown shape falls back to a square");
         assert_eq!(aspect_ratio(None), "1:1");
+        assert_eq!((sides_of("16:9"), sides_of("4:5"), sides_of("0:3"), sides_of("wide")), ((16, 9), (4, 5), (1, 1), (1, 1)));
         let odd: ImageSettings = serde_json::from_value(json!({"model": "  ", "image_size": "9K"})).unwrap();
         let odd = odd.clamped();
         assert_eq!((odd.model.as_str(), odd.image_size.as_str()), (DEFAULT_MODEL, "1K"));
