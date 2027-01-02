@@ -10,9 +10,21 @@ static UNDERSTOOD: LazyLock<Mutex<HashMap<String, usize>>> = LazyLock::new(Defau
 
 pub(crate) fn as_it_is(_body: &mut Value) {}
 
-pub(crate) async fn first_understood<Sent>(service: &str, ways: &[Way], body: Value, send: impl Fn(Value) -> Sent) -> Result<reqwest::Response, reqwest::Error>
+/// What came back from asking one way.
+pub(crate) trait Answer {
+    fn status(&self) -> reqwest::StatusCode;
+}
+
+impl Answer for reqwest::Response {
+    fn status(&self) -> reqwest::StatusCode {
+        self.status()
+    }
+}
+
+pub(crate) async fn first_understood<Got, Sent>(service: &str, ways: &[Way], body: Value, send: impl Fn(Value) -> Sent) -> Result<Got, reqwest::Error>
 where
-    Sent: Future<Output = Result<reqwest::Response, reqwest::Error>>,
+    Got: Answer,
+    Sent: Future<Output = Result<Got, reqwest::Error>>,
 {
     let known = understood().get(service).copied().unwrap_or(0).min(ways.len() - 1);
     let mut at = known;
